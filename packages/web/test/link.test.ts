@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mock, test } from 'node:test';
 import { MAX_SESSIONS, SESSION_IDLE_MS } from '../src';
-import { LINK_TTL_MS, mintCode, siteLink } from '../src/link';
+import { LINK_TTL_MS, mintCode, readPrivate, siteLink } from '../src/link';
 import { run, STATUS } from './helpers';
 
 const codeOf = (url: string) => /#c=(.+)$/.exec(url)![1];
@@ -154,5 +155,18 @@ test('sign out ends every tab on this computer, across a restart too', async () 
     assert.equal(await status(await open()), 200, 'a new link still opens a tab');
   } finally {
     await r.stop();
+  }
+});
+
+test('a file other users can read passes on win32 and is refused elsewhere', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'private-'));
+  const file = path.join(dir, 'key');
+  writeFileSync(file, 'secret\n', { mode: 0o644 });
+  chmodSync(file, 0o644);
+  try {
+    assert.equal(readPrivate(file, 'win32'), 'secret');
+    assert.throws(() => readPrivate(file, 'darwin'), /can be read by other users/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

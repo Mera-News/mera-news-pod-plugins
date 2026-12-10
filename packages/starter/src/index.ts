@@ -75,7 +75,8 @@ function readToken(file: string): string {
   }
   // A link could point the read at a file someone else controls; the token is always a plain file.
   if (!stat.isFile()) throw new Error(`The token at ${file} is not a plain file. Remove it and restart.`);
-  if (stat.mode & 0o077) throw new Error(`The token file ${file} can be read by other users. Fix it with: chmod 600 ${file}`);
+  // Windows has no POSIX modes, and the file sits in the user's own profile folder.
+  if (process.platform !== 'win32' && stat.mode & 0o077) throw new Error(`The token file ${file} can be read by other users. Fix it with: chmod 600 ${file}`);
   return readFileSync(file, 'utf8').trim();
 }
 

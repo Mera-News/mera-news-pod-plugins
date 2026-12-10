@@ -28,7 +28,7 @@ export function checkCode(key: string, code: unknown, now = Date.now()): { id: s
 }
 
 /** Reads a file only this user can read, and never through a link. Throws a plain sentence. */
-export function readPrivate(file: string): string {
+export function readPrivate(file: string, platform: string = process.platform): string {
   let stat: ReturnType<typeof lstatSync>;
   try {
     stat = lstatSync(file);
@@ -36,7 +36,8 @@ export function readPrivate(file: string): string {
     throw new Error(`There is no file at ${file}.`);
   }
   if (!stat.isFile()) throw new Error(`${file} is not a plain file.`);
-  if (stat.mode & 0o077) throw new Error(`${file} can be read by other users. Fix it with: chmod 600 ${file}`);
+  // Windows has no POSIX modes, and the file sits in the user's own profile folder.
+  if (platform !== 'win32' && stat.mode & 0o077) throw new Error(`${file} can be read by other users. Fix it with: chmod 600 ${file}`);
   return readFileSync(file, 'utf8').trim();
 }
 
