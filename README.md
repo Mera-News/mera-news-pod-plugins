@@ -28,7 +28,7 @@ the pod by hand too, see the pod's
 ## Packages
 
 - [`mcp`](packages/mcp): an MCP server, so an AI app can set up your profile and ask for new picks. Setup is in the pod's [connecting a client](https://github.com/Mera-News/mera-news-pod/blob/main/docs/clients.md).
-- [`web`](packages/web): the Mera News website, served by your pod on `127.0.0.1` It opens from a one-time link.
+- [`web`](packages/web): the Mera News website, served by your pod on `127.0.0.1`. It opens from a one-time link.
 - [`bundle`](packages/bundle): builds the files in `plugins/mera-news/server/` and the `mera-news.mcpb` extension.
 - [`starter`](packages/starter): a local page and three JSON routes for your picks. Copy it to start your own plugin; the pod's [plugin guide](https://github.com/Mera-News/mera-news-pod/blob/main/docs/plugins.md) explains what a plugin gets.
 

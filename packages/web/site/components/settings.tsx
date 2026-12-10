@@ -701,7 +701,7 @@ export function KeepRunningSection() {
   };
 
   const title = 'Keep Mera News running';
-  const lead = 'Mera News runs while your AI app is open. Keep it running to have it read the news and answer your phone after you quit the app, while this Mac is awake.';
+  const lead = 'Mera News runs while your AI app is open. Keep it running to have it read the news after you quit the app, while this Mac is awake.';
   if (!state) {
     return (
       <Section id="keep-running" title={title} lead={lead}>
