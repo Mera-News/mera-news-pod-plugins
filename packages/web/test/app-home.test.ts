@@ -55,6 +55,7 @@ test('readLauncherState copes with missing, broken and valid files', () => {
 test('askLauncher is false unsupervised and sends the exact message when supervised', () => {
   const env = process.env.MERA_NEWS_LAUNCHER;
   const send = process.send;
+  const connected = Object.getOwnPropertyDescriptor(process, 'connected');
   try {
     delete process.env.MERA_NEWS_LAUNCHER;
     process.send = undefined;
@@ -63,9 +64,16 @@ test('askLauncher is false unsupervised and sends the exact message when supervi
     const sent: unknown[] = [];
     process.env.MERA_NEWS_LAUNCHER = '1';
     process.send = ((m: unknown) => sent.push(m)) as unknown as typeof process.send;
+    Object.defineProperty(process, 'connected', { value: true, configurable: true, writable: true });
     assert.equal(askLauncher({ meraNews: 'uninstall', deleteData: true }), true);
     assert.deepEqual(sent, [{ meraNews: 'uninstall', deleteData: true }]);
+    // After the launcher went away the channel is closed: nothing is sent.
+    Object.defineProperty(process, 'connected', { value: false, configurable: true, writable: true });
+    assert.equal(askLauncher({ meraNews: 'restart' }), false);
+    assert.equal(sent.length, 1);
   } finally {
+    if (connected) Object.defineProperty(process, 'connected', connected);
+    else delete (process as { connected?: boolean }).connected;
     if (env === undefined) delete process.env.MERA_NEWS_LAUNCHER;
     else process.env.MERA_NEWS_LAUNCHER = env;
     process.send = send;
@@ -101,6 +109,11 @@ test('readRun is null for a dead pid or a broken file and the content for a live
   assert.equal(readRun(d), null);
   fs.writeFileSync(path.join(d, 'run.json'), '{');
   assert.equal(readRun(d), null);
+  // kill(0) and kill(-n) reach a process group and always succeed: never a running launcher.
+  for (const pid of [0, -1]) {
+    fs.writeFileSync(path.join(d, 'run.json'), JSON.stringify({ ...run, pid }));
+    assert.equal(readRun(d), null);
+  }
 });
 
 test('controlRequest sends the bearer token and no Origin', async () => {

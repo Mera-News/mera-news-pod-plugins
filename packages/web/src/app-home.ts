@@ -75,7 +75,8 @@ export function supervised(): boolean {
 }
 
 export function askLauncher(msg: LauncherMessage): boolean {
-  if (!supervised()) return false;
+  // A send on a closed channel emits an unhandled 'error' on process; the launcher is gone anyway.
+  if (!supervised() || !process.connected) return false;
   process.send!(msg);
   return true;
 }
@@ -131,7 +132,8 @@ export function pointCurrent(app: string, target: string, platform: NodeJS.Platf
 
 export function readRun(app: string): RunFile | null {
   const r = readJson(appPaths(app).runFile) as Partial<RunFile> | null;
-  if (!r || !Number.isInteger(r.pid) || !Number.isInteger(r.controlPort) || typeof r.token !== 'string') return null;
+  // kill(0) and kill(-n) reach a process group, so only a positive pid can name the launcher.
+  if (!r || !Number.isInteger(r.pid) || (r.pid as number) <= 0 || !Number.isInteger(r.controlPort) || typeof r.token !== 'string') return null;
   try {
     process.kill(r.pid as number, 0);
   } catch (e) {
