@@ -11,7 +11,6 @@
   "workspaces": [
     "packages/mcp",
     "packages/starter",
-    "packages/sync",
     "packages/web",
     "packages/bundle"
   ],

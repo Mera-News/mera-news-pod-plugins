@@ -4,6 +4,7 @@
     "@base-ui/utils",
     "@floating-ui/utils",
     "@swc/helpers",
+    "altcha-lib",
     "class-variance-authority",
     "clsx",
     "cn",
@@ -18,7 +19,6 @@
   "buildOnly": [
     "@tailwindcss/postcss",
     "@types/react",
-    "@types/react-dom",
-    "uqr"
+    "@types/react-dom"
   ]
 }

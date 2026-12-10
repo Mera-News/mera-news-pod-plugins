@@ -1,9 +1,8 @@
 // The Mera News website, served by the pod on 127.0.0.1 only. A one-time link from the person's
-// assistant (or `mera-news-pod-web link`) lets one browser tab in. A phone reaches it through a
-// forwarder on this computer, on the public address, once paired (see remote.ts). Nothing here may
+// assistant (or `mera-news-pod-web link`) lets one browser in. Nothing here may
 // stop the pod: the mcp tools run in the same process, so a failure is logged and the site answers 503.
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -15,9 +14,7 @@ import { createFollowed } from './followed';
 import { article, createCountries, NewsError, search, storyReports, topStories } from './news';
 import { loadSite, type SiteFile } from './site';
 import { createYou } from './you';
-import { encode } from 'uqr';
 import { createKeepRunning, systemDeps } from './keep-running';
-import { createRemote, deviceCookie, deviceName, forwarded, parsePublicHost, tailscaleCommand, tokenFromCookie, viaPublic, type Remote } from './remote';
 
 export const podApi = 2 as const;
 export const name = 'web';
@@ -25,7 +22,7 @@ export const name = 'web';
 const DEFAULT_PORT = 8790;
 const MAX_BODY = 64 * 1024;
 export const MAX_SESSIONS = 20;
-export const SESSION_IDLE_MS = 12 * 3600_000;
+export const SESSION_IDLE_MS = 30 * 86_400_000;
 /** Session digests to last use, so an open tab stays signed in when the pod restarts (an update does). */
 export const SESSIONS_FILE = 'sessions.json';
 /** How stale a saved last use may get: a crash loses at most this much of a session's idle time. */
@@ -66,8 +63,13 @@ const quietly = (fn: () => void) => {
   }
 };
 
-/** Which way a request came: from this computer, or from a phone through the public address. */
-type Channel = 'local' | 'public';
+/** The port is kept once chosen, so a bookmark keeps working. */
+export const PORT_FILE = 'port.json';
+/** Files an older version wrote for phone access: the port is read from the first once, then all go. */
+const OLD_REMOTE_FILES = ['remote.json', 'devices.json', 'pairing.json'];
+
+/** True when a forwarder (a tunnel) put this request through. */
+const forwarded = (h: http.IncomingHttpHeaders) => ['forwarded', 'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host'].some((k) => h[k] !== undefined);
 
 class HttpError extends Error {
   constructor(public status: number) {
@@ -92,6 +94,17 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+/** The kept port from port.json, or from an older remote.json (which nests it under "port"). */
+function readKeptPort(file: string): { configured: number; port: number } | undefined {
+  try {
+    const j = JSON.parse(readFileSync(file, 'utf8')) as { configured?: unknown; port?: unknown };
+    const p = (j.port && typeof j.port === 'object' ? j.port : j) as { configured?: unknown; port?: unknown };
+    return Number.isInteger(p.configured) && Number.isInteger(p.port) ? (p as { configured: number; port: number }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): PodPlugin => {
   const raw = (ctx.config && typeof ctx.config === 'object' ? (ctx.config as Record<string, unknown>).port : undefined) ?? DEFAULT_PORT;
   const valid = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= 65535;
@@ -100,6 +113,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   const addressFile = path.join(ctx.dataDir, ADDRESS_FILE);
   const keyFile = path.join(ctx.dataDir, LINK_KEY_FILE);
   const sessionsFile = path.join(ctx.dataDir, SESSIONS_FILE);
+  const portFile = path.join(ctx.dataDir, PORT_FILE);
 
   let server: http.Server | undefined;
   let port = configured;
@@ -169,16 +183,6 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     return true;
   }
 
-  const remote = createRemote(ctx.dataDir);
-  // A broken remote.json turns phone access off; the You page's phone section says why.
-  const publicHost = () => {
-    try {
-      return remote.remote().publicHost;
-    } catch {
-      return undefined;
-    }
-  };
-
   // The bundle's server.cjs sits beside this file; outside the bundle there is none, and the setting says so.
   const keepRunning = createKeepRunning(systemDeps(path.resolve(ctx.dataDir, '..', '..', '..'), path.join(__dirname, 'server.cjs')));
 
@@ -193,8 +197,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     return v;
   };
   const cursor = (q: URLSearchParams) => (q.has('after') ? arg(q, 'after', /^[\w.:+/=-]{1,500}$/) : null);
-  // `phone` is the device a phone's cookie names; requests from this computer have none.
-  const routes: Record<string, (q: URLSearchParams, phone?: string) => Promise<unknown>> = {
+  const routes: Record<string, (q: URLSearchParams) => Promise<unknown>> = {
     '/api/status/': () => services.reading.status(),
     '/api/countries/': () => countries(),
     '/api/top/': (q) => topStories(services, arg(q, 'c', /^(GLOBAL|[A-Z]{3})$/, 'GLOBAL'), cursor(q)),
@@ -211,50 +214,11 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     '/api/search/': (q) => search(services, arg(q, 'q', /^(?=[\s\S]*\S)[\s\S]{1,200}$/).trim()),
     ...you.reads,
     ...followed.reads,
-    '/api/remote/': async () => phoneAccess(),
     '/api/keep-running/': () => keepRunning.state(),
-    '/api/devices/': async (_q, phone) => ({
-      devices: remote.devices().map(({ id, name, pairedAt }) => ({ id, name, pairedAt, ...(phone === undefined ? {} : { current: id === phone }) })),
-    }),
   };
-  /** Only the computer sets the public address, adds a phone and sets the AI service; a phone could otherwise keep itself in, or send a key over the tunnel. */
-  const LOCAL_ONLY = new Set(['/api/ai/', '/api/ai/providers/', '/api/ai/models/', '/api/ai/reasons/', '/api/remote/', '/api/pair/start/', '/api/pair/stop/', '/api/keep-running/', '/api/sign-out/']);
-
-  function phoneAccess() {
-    let r: Remote;
-    try {
-      r = remote.remote();
-    } catch (e) {
-      throw new NewsError('remote_unreadable', (e as Error).message, 'Then reload this page.');
-    }
-    return { publicHost: r.publicHost ?? null, port, command: tailscaleCommand(port), tunnelTo: `http://127.0.0.1:${port}` };
-  }
-
   const writes: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
     ...you.writes,
     ...followed.writes,
-    async '/api/remote/'(body) {
-      const given = body.publicHost;
-      const host = given === null || given === '' ? undefined : typeof given === 'string' ? parsePublicHost(given) : null;
-      if (host === null) throw new NewsError('bad_input', 'The public address is one https name, such as mac.tail1234.ts.net.', 'Copy the address tailscale serve or your tunnel printed, and try again.');
-      const before = remote.remote();
-      remote.saveRemote({ ...before, publicHost: host });
-      // A phone's cookie belongs to one address, so a new address or none starts with no phones.
-      if (host !== before.publicHost) remote.clearPhones();
-      return phoneAccess();
-    },
-    async '/api/pair/stop/'() {
-      remote.clearPairing();
-      return { stopped: true };
-    },
-    async '/api/pair/start/'() {
-      const host = publicHost();
-      if (!host) throw new NewsError('no_public_address', 'A phone needs the public address first.', 'Set it above, then add a phone.');
-      const { code, expiresAt } = remote.startPairing();
-      const url = `https://${host}/pair/#${code}`;
-      // Rows of 1 for dark and 0 for light; the page draws them.
-      return { url, expiresAt: new Date(expiresAt).toISOString(), qr: encode(url, { ecc: 'M' }).data.map((row) => row.map((dark) => (dark ? '1' : '0')).join('')) };
-    },
     async '/api/keep-running/'(body) {
       if (typeof body.on !== 'boolean') throw new NewsError('bad_input', 'Say whether Mera News keeps running.', 'Reload the page and try again.');
       const r = await (body.on ? keepRunning.turnOn() : keepRunning.turnOff());
@@ -268,22 +232,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
       ctx.log.info('Every website tab on this computer was signed out.');
       return { signedOut: true };
     },
-    async '/api/devices/remove/'(body) {
-      if (typeof body.id !== 'string' || !/^[0-9a-f]{16}$/.test(body.id)) throw new NewsError('bad_input', 'This phone could not be found.', 'Reload the page to see the phones as they are now.');
-      return { removed: remote.removeDevice(body.id) };
-    },
   };
-
-  /** Swaps a pairing code for a device token, set as a cookie only this site's https address gets. */
-  async function pair(req: http.IncomingMessage, res: http.ServerResponse) {
-    if (req.method !== 'POST') return send(res, 405, { allow: 'POST' });
-    const body = await jsonBody(req, res);
-    if (!body) return;
-    const r = remote.pair(body.code, deviceName(body.name), Date.now(), tokenFromCookie(req.headers.cookie));
-    if (!r.ok) return json(res, r.status, { error: r.error });
-    ctx.log.info('A phone was paired.');
-    send(res, 200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': deviceCookie(r.token) }, JSON.stringify({ paired: true }));
-  }
 
   /** The body as an object, or undefined once an error answer was sent. Never logged: it can hold a fact, a key or a code. */
   async function jsonBody(req: http.IncomingMessage, res: http.ServerResponse): Promise<Record<string, unknown> | undefined> {
@@ -302,11 +251,8 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     return body as Record<string, unknown>;
   }
 
-  async function api(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, channel: Channel) {
-    if (pathname === '/api/pair/') return channel === 'public' ? pair(req, res) : send(res, 403);
+  async function api(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
     if (pathname === '/api/session/') {
-      // The one-time link is for this computer; a phone pairs instead.
-      if (channel !== 'local') return send(res, 403);
       if (req.method !== 'POST') return send(res, 405, { allow: 'POST' });
       let code: unknown;
       try {
@@ -323,17 +269,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     if (!read && !write) return send(res, 404);
     const allow = [read && 'GET', write && 'POST'].filter(Boolean).join(', ');
     if ((req.method === 'POST' ? !write : !read) || req.method === 'HEAD') return send(res, 405, { allow });
-    let phone: string | undefined;
-    if (channel === 'local') {
-      if (!sessionValid(req.headers.authorization)) return send(res, 401, { 'www-authenticate': 'Bearer realm="mera-news-pod"' });
-    } else {
-      const token = tokenFromCookie(req.headers.cookie);
-      phone = remote.device(token)?.id;
-      if (!phone) return send(res, 401);
-      if (LOCAL_ONLY.has(pathname)) return send(res, 403);
-      // Sent again with every answer, so a phone in use stays paired until it is removed.
-      res.setHeader('set-cookie', deviceCookie(token!));
-    }
+    if (!sessionValid(req.headers.authorization)) return send(res, 401, { 'www-authenticate': 'Bearer realm="mera-news-pod"' });
     try {
       if (req.method === 'POST') {
         // The body is read only here, after the session.
@@ -341,7 +277,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
         if (!body) return;
         return json(res, 200, await write!(body));
       }
-      json(res, 200, await read!(new URLSearchParams((req.url ?? '').split('?')[1] ?? ''), phone));
+      json(res, 200, await read!(new URLSearchParams((req.url ?? '').split('?')[1] ?? '')));
     } catch (e) {
       const err = e as { code?: unknown; next?: unknown; message?: unknown };
       // The pod's own errors carry a code and a next step; show those as they are.
@@ -352,14 +288,11 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   }
 
   async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
-    const host = publicHost();
-    // A forwarded request is a phone's, whatever Host it names: it must be the public address over HTTPS.
-    const channel: Channel | null = forwarded(req.headers) ? (viaPublic(req.headers, req.socket.remoteAddress, host) ? 'public' : null) : ownHost(req.headers.host) ? 'local' : null;
-    if (!channel) return send(res, 403);
+    // A forwarder or tunnel left running would otherwise bring its network in with Host 127.0.0.1.
+    if (forwarded(req.headers) || !ownHost(req.headers.host)) return send(res, 403);
     const origin = req.headers.origin;
-    const originOk = (o: string) => (channel === 'local' ? ownOrigin(o) : o === `https://${host}`);
     // A browser always sends Origin on a POST, so a POST without one did not come from this page.
-    if (origin === undefined ? req.method === 'POST' : !originOk(origin)) return send(res, 403);
+    if (origin === undefined ? req.method === 'POST' : !ownOrigin(origin)) return send(res, 403);
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') return send(res, 405, { allow: 'GET, HEAD, POST' });
     const pathname = (req.url ?? '/').split('?')[0];
     const isApi = pathname.startsWith('/api/');
@@ -370,7 +303,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     if (!files || !key) {
       return isApi ? send(res, 503) : send(res, 503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }, 'The Mera News website could not start. Restart your AI app or your pod.\n');
     }
-    if (isApi) return api(req, res, pathname, channel);
+    if (isApi) return api(req, res, pathname);
     const file = files.get(pathname);
     if (file) return send(res, 200, file.headers, req.method === 'HEAD' ? undefined : file.body);
     const missing = files.get('/404.html');
@@ -413,14 +346,11 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
       } catch {
         ctx.log.error('The website files are missing or unreadable, so the website answers that it is unavailable. Reinstall the plugin.');
       }
-      // The port, once chosen, is kept: the forwarder's command names it.
-      let kept: Remote = {};
-      try {
-        kept = remote.remote();
-      } catch {
-        ctx.log.warn(`The website's phone settings in ${ctx.dataDir} cannot be read, so phones cannot reach it. The You page says why.`);
-      }
-      const first = kept.port?.configured === configured ? kept.port.port : configured;
+      // The port, once chosen, is kept. An older version kept it in remote.json: read it once, then drop the phone files so no token hash stays.
+      const saved = readKeptPort(portFile);
+      const kept = saved ?? readKeptPort(path.join(ctx.dataDir, 'remote.json'));
+      for (const f of OLD_REMOTE_FILES) quietly(() => rmSync(path.join(ctx.dataDir, f), { force: true }));
+      const first = kept?.configured === configured ? kept.port : configured;
       try {
         server = await listen(first).catch(async (e: NodeJS.ErrnoException) => {
           if (e.code !== 'EADDRINUSE' || first === 0) throw e;
@@ -432,10 +362,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
         return;
       }
       port = (server.address() as AddressInfo).port;
-      if (kept.port?.port !== port || kept.port.configured !== configured) {
-        if (kept.publicHost && kept.port) ctx.log.warn(`The website moved to port ${port}, so phones cannot reach it until you run: ${tailscaleCommand(port)}`);
-        quietly(() => remote.saveRemote({ ...remote.remote(), port: { configured, port } }));
-      }
+      if (saved?.port !== port || saved.configured !== configured) quietly(() => writePrivate(portFile, `${JSON.stringify({ configured, port })}\n`));
       try {
         writeFileSync(addressFile, `${JSON.stringify({ port, pid: process.pid })}\n`, { mode: 0o600 });
       } catch {
@@ -454,11 +381,9 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     },
     describe() {
       const home = path.resolve(ctx.dataDir, '..', '..', '..');
-      const host = publicHost();
       return [
         `Website: http://127.0.0.1:${port}/`,
         `A link that opens it, once: mera-news-pod-web link --home ${home}`,
-        ...(host ? [`On your phones: https://${host}/ (forwarded with: ${tailscaleCommand(port)})`] : []),
       ];
     },
   };

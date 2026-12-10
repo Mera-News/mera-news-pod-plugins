@@ -1,11 +1,10 @@
 'use client';
 
 import { Switch } from '@base-ui/react/switch';
-import { Check, ChevronDown, RefreshCw, X } from 'lucide-react';
+import { Check, ChevronDown, Copy, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { Pills } from '@/components/phone/ui';
-import { Command } from '@/components/phones';
-import { ApiError, onPhone, useApi, usePost, type Status } from '@/components/session';
+import { ApiError, useApi, usePost, type Status } from '@/components/session';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -60,7 +59,7 @@ export function readingLine(s: Status): string {
 export function PodSection({ status }: { status: Status }) {
   // Fixes addressed to the assistant are for it to act on, not for this page.
   const problems = status.problems.filter((p) => p.who === 'person');
-  const here = onPhone() ? 'your computer' : 'this computer';
+  const here = 'this computer';
   return (
     <Section id="pod" title={`Mera News on ${here}`} lead={`Mera Labs keeps no copy of your profile. It stays on ${here}${status.ai ? ', and your AI service sees your facts to make topics and picks' : ''}.`}>
       <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-6 gap-y-3">
@@ -72,13 +71,8 @@ export function PodSection({ status }: { status: Status }) {
             <dd className="tabular-nums">{clock(status.lastRunAt)}</dd>
           </>
         )}
-        {/* On a phone a loopback address would name the phone itself, so the computer alone shows it. */}
-        {!onPhone() && (
-          <>
-            <dt className="text-muted-foreground">News from</dt>
-            <dd>{status.dataServer.host}</dd>
-          </>
-        )}
+        <dt className="text-muted-foreground">News from</dt>
+        <dd>{status.dataServer.host}</dd>
         {problems.length > 0 && (
           <>
             <dt className="text-muted-foreground">To fix</dt>
@@ -264,10 +258,31 @@ const Hint = ({ id, children }: { id: string; children: ReactNode }) => (
   </p>
 );
 
+/** A command to run, with a button that copies it. */
+export function Command({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Copying can be blocked; the command can still be selected by hand.
+    }
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-1 rounded-[10px] border bg-muted/60 py-1 pr-1 pl-3">
+      <code className="min-w-0 flex-1 py-1 text-[12.5px] break-all select-all">{text}</code>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void copy()} aria-label={copied ? 'Copied' : 'Copy the command'}>
+        {copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}
+      </Button>
+    </div>
+  );
+}
+
 /** The person's own AI service. The key goes to the pod's secrets and is never shown again. Set on this computer only. */
 export function AiServiceSection({ status, onSaved, ready = true }: { status: Status; onSaved: () => void; ready?: boolean }) {
   const ai = status.ai;
-  const here = !onPhone();
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [jump, setJump] = useState(0);
@@ -280,13 +295,13 @@ export function AiServiceSection({ status, onSaved, ready = true }: { status: St
     if (!ready) return;
     const go = () => {
       if (location.hash !== '#ai') return;
-      if (here) setOpen(true);
+      setOpen(true);
       setJump((n) => n + 1);
     };
     go();
     window.addEventListener('hashchange', go);
     return () => window.removeEventListener('hashchange', go);
-  }, [ready, here]);
+  }, [ready]);
   useEffect(() => {
     if (jump) section.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }, [jump]);
@@ -337,9 +352,7 @@ export function AiServiceSection({ status, onSaved, ready = true }: { status: St
           Saved and working.
         </p>
       )}
-      {!here ? (
-        <p className="text-[13px] text-pretty text-muted-foreground">{ai ? 'Change it' : 'Add one'} on your computer, on the You page.</p>
-      ) : open ? (
+      {open ? (
         <AiForm ai={ai} focus={jump > 0} onDone={done} onCancel={() => setOpen(false)} />
       ) : (
         <Button ref={toggle} variant="outline" className="self-start" onClick={() => (setOpen(true), setSaved(false))}>
@@ -658,10 +671,8 @@ interface KeepRunningState {
   log?: string;
 }
 
-/** Keep the pod going after the AI app quits, through a macOS login item that runs the same Mera News. This computer only. */
-export const KeepRunningSection = () => (onPhone() ? null : <KeepRunning />);
-
-function KeepRunning() {
+/** Keep the pod going after the AI app quits, through a macOS login item that runs the same Mera News. */
+export function KeepRunningSection() {
   const get = useApi();
   const post = usePost();
   const [state, setState] = useState<KeepRunningState | null>(null);
@@ -805,10 +816,8 @@ function KeepRunning() {
   );
 }
 
-/** Open tabs outlive a restart, so this is the way to sign every one out, this tab too. Not on a phone: a phone is removed under Phones. */
-export const SignOutSection = () => (onPhone() ? null : <SignOut />);
-
-function SignOut() {
+/** Open tabs outlive a restart, so this is the way to sign every one out, this tab too. */
+export function SignOutSection() {
   const post = usePost();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);

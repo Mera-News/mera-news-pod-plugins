@@ -3,9 +3,8 @@
 import { ChevronDown, MapPin, Settings, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Panel, PhoneHeader, Pills } from '@/components/phone/ui';
-import { PhonesSection } from '@/components/phones';
 import { AddFactNote, FactBoard, reviewDue, statusLine, type Fact } from '@/components/profile';
-import { onPhone, useApi, type ApiError, type Status } from '@/components/session';
+import { useApi, type ApiError, type Status } from '@/components/session';
 import { AiServiceSection, AppearanceSection, DigestSection, KeepRunningSection, PodSection } from '@/components/settings';
 import { Button } from '@/components/ui/button';
 import { plural } from '@/lib/news';
@@ -14,7 +13,7 @@ import { cn } from '@/lib/utils';
 type Tab = 'profile' | 'settings';
 
 /** Links into the settings (#ai from the Feed) open the Settings pill. */
-const SETTINGS = ['#settings', '#ai', '#digest', '#pod', '#appearance', '#keep-running', '#phones'];
+const SETTINGS = ['#settings', '#ai', '#digest', '#pod', '#appearance', '#keep-running'];
 const tabOf = (): Tab => (SETTINGS.includes(location.hash) ? 'settings' : 'profile');
 
 function FactRow({ fact, hasAi, onChanged }: { fact: Fact; hasAi: boolean; onChanged: () => void }) {
@@ -81,7 +80,7 @@ function PlacesCard() {
   );
 }
 
-/** You on a phone, as in the app: Profile (facts and their topics, and how to add one) and Settings (digest, AI service, Mera News, phones). */
+/** You on a phone, as in the app: Profile (facts and their topics, and how to add one) and Settings (digest, AI service, Mera News). */
 export function PhoneYou({ status, profile, error, reload }: { status: Status; profile: { facts: Fact[] } | null; error: ApiError | null; reload: () => void }) {
   const [tab, setTab] = useState<Tab>(tabOf);
   const hasAi = !!status.ai;
@@ -123,7 +122,7 @@ export function PhoneYou({ status, profile, error, reload }: { status: Status; p
       {tab === 'profile' ? (
         <div className="flex flex-col gap-3 px-4 pt-3 pb-6">
           <p className="px-1 text-[14px] text-pretty text-muted-foreground">
-            What Mera News knows about you. It stays on {onPhone() ? 'your computer' : 'this computer'}, and Mera Labs keeps no copy.
+            What Mera News knows about you. It stays on this computer, and Mera Labs keeps no copy.
           </p>
           {error && (
             <Panel role="alert" className="flex flex-col items-start gap-3 p-4">
@@ -181,13 +180,8 @@ export function PhoneYou({ status, profile, error, reload }: { status: Status; p
           <Panel className="p-4">
             <AppearanceSection />
           </Panel>
-          {!onPhone() && (
-            <Panel className="p-4">
-              <KeepRunningSection />
-            </Panel>
-          )}
           <Panel className="p-4">
-            <PhonesSection />
+            <KeepRunningSection />
           </Panel>
         </div>
       )}

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Heading } from '@/components/heading';
 import { AddFactNote, FactBoard, type Fact } from '@/components/profile';
 import { ApiError, useApi, useConnection, type Status } from '@/components/session';
-import { PhonesSection } from '@/components/phones';
 import { PhoneYou } from '@/components/phone/you';
 import { AiServiceSection, AppearanceSection, DigestSection, KeepRunningSection, PodSection, SignOutSection } from '@/components/settings';
 import { TopBar } from '@/components/top-bar';
@@ -102,7 +101,6 @@ function You({ initial }: { initial: Status }) {
         <PodSection status={status} />
         <AppearanceSection />
         <KeepRunningSection />
-        <PhonesSection />
         <SignOutSection />
       </div>
     </>

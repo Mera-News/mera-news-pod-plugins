@@ -10,7 +10,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Mera News',
-  description: 'Your news, top stories and your profile, from the Mera News pod on this computer.',
+  description: 'Your news, top stories and your profile, from Mera News on this computer.',
   icons: { icon: '/mark.png', apple: '/apple-touch-icon.png' },
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Mera News', statusBarStyle: 'black-translucent' },

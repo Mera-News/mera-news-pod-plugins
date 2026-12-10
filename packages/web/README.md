@@ -2,7 +2,7 @@
 
 The Mera News website for your pod: your news, top stories and your profile, in your browser. It is
 the only view of your pod outside the app; the MCP plugin only carries data. The pod serves it on
-`127.0.0.1` only. A phone reaches it through an HTTPS tunnel (see [on your phone](#on-your-phone)).
+`127.0.0.1` only, for this computer.
 
 It has four tabs:
 
@@ -15,8 +15,7 @@ It has four tabs:
   from other publishers, and search.
 - Following: the stories you follow and each one's timeline.
 - You: your facts and their topics to review, when your assistant shows your digest, your AI
-  service, Mera News on this computer, Appearance (light, dark or system), Keep running, Your phone
-  and Sign out.
+  service, Mera News on this computer, Appearance (light, dark or system), Keep running and Sign out.
 
 Clicking a headline opens Mera's article detail with the story's other reports and Follow this
 story. "Read on" with the publisher's name goes to the publisher's site. Every headline shows in
@@ -41,26 +40,18 @@ through the MCP tools. To add one, open You > AI service:
 Save tests both models first, then applies the service at once, with no restart. Picking a provider fills in
 suggested models. For Anthropic,
 `claude-sonnet-5-5` for chat and `claude-haiku-5-5` for relevance work well. Only this computer can
-change the AI service, never a phone.
+change the AI service.
 
 ## Opening it
 
-The site opens from a link that works once, for 10 minutes, in one browser tab:
+The site opens from a link that works once, for 10 minutes, in one browser:
 
 - With the Mera News plugin or extension in an AI app, ask your assistant to open Mera News. It
   calls the `open_news_site` tool for the link.
 - With a pod you run yourself, run `mera-news-pod-web link --home <your pod folder>`.
 
-A new tab needs a new link. An open tab stays signed in when the pod restarts, until it goes 12 hours
-unused. To sign out every tab, use Sign out on the You page, or stop the pod and delete
+The browser stays signed in, across restarts of the pod, until it goes 30 days unused. To sign out every tab, use Sign out on the You page, or stop the pod and delete
 `sessions.json` from the web plugin's data folder.
-
-## On your phone
-
-The site never listens beyond `127.0.0.1`. To open it on a phone, forward HTTPS for one name to it
-with Tailscale (`tailscale serve`, the default) or another HTTPS tunnel, and enter that name on You >
-Your phone. Then pair the phone with the QR code shown there. Up to 10 phones can pair. Changing the
-name, or turning phone access off, removes every paired phone.
 
 ## Keep running (macOS)
 
@@ -83,8 +74,8 @@ one and writes it to `address.json` in its data folder, where the link command r
 
 ## What it allows
 
-- Only requests addressed to `127.0.0.1:<port>` or `localhost:<port>`, and from that origin, or a
-  phone's request forwarded over HTTPS for the name set on You > Your phone.
+- Only requests addressed to `127.0.0.1:<port>` or `localhost:<port>`, and from that origin. A request
+  carrying a `Forwarded` or `X-Forwarded-*` header is refused.
 - `GET` and `HEAD` for the pages, `POST` with a JSON body of up to 64 KiB for the API. No other
   method, and no other site can call it.
 - The pages run only their own scripts. Publishers' images load over https; nothing else is

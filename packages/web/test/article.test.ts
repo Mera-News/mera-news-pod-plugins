@@ -2,11 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PodServices } from 'mera-news-pod/plugin-api';
 import { siteLink } from '../src/link';
-import { createRemote } from '../src/remote';
 import { run } from './helpers';
-
-const HOST = 'mac.tail1234.ts.net';
-const FORWARDED = { host: HOST, 'x-forwarded-proto': 'https', 'x-forwarded-for': '100.64.0.2', 'x-forwarded-host': HOST };
 
 type Body = { operationName: string; query: string; variables: Record<string, any> };
 
@@ -40,7 +36,7 @@ function fake() {
 
 test('an article opened from a link: its story with the named fields only, and what is wrong with a bad or missing one', async () => {
   const { news, calls } = fake();
-  const r = await run({ services: { news }, before: (d) => createRemote(d).saveRemote({ publicHost: HOST }) });
+  const r = await run({ services: { news } });
   try {
     const code = /#c=(.+)$/.exec(siteLink(r.dataDir))![1];
     const { session } = JSON.parse((await r.session(code)).body);
@@ -78,15 +74,6 @@ test('an article opened from a link: its story with the named fields only, and w
     assert.equal((await get('/api/article/?id=bad')).body.error, 'not_found', 'an article with no web link is not shown');
     assert.equal((await r.request({ path: '/api/article/?id=a1', method: 'POST', headers: { authorization: `Bearer ${session}`, origin: r.origin(), 'content-type': 'application/json' }, body: '{}' })).status, 405);
 
-    // A paired phone opens articles like this computer; one that is not paired gets nothing.
-    assert.equal((await r.request({ path: '/api/article/?id=a1', headers: FORWARDED })).status, 401);
-    const start = await r.request({ path: '/api/pair/start/', method: 'POST', headers: { authorization: `Bearer ${session}`, origin: r.origin(), 'content-type': 'application/json' }, body: '{}' });
-    const pairCode = /#([A-Z2-7]{10})$/.exec(JSON.parse(start.body).url)![1];
-    const paired = await r.request({ path: '/api/pair/', method: 'POST', headers: { ...FORWARDED, origin: `https://${HOST}`, 'content-type': 'application/json' }, body: JSON.stringify({ code: pairCode, name: 'iPhone' }) });
-    const cookie = String(paired.headers['set-cookie']).split(';')[0];
-    const phone = await r.request({ path: '/api/article/?id=a1', headers: { ...FORWARDED, cookie } });
-    assert.equal(phone.status, 200);
-    assert.equal(JSON.parse(phone.body).story.id, 'a1');
     assert.ok(!r.logs.some((l) => /Kop|Headline/.test(l)), 'no headline is logged');
   } finally {
     await r.stop();

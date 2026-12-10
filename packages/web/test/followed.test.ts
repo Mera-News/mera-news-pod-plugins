@@ -2,11 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FollowedArticle, FollowedStoryView, PodServices } from 'mera-news-pod/plugin-api';
 import { siteLink } from '../src/link';
-import { createRemote } from '../src/remote';
 import { run } from './helpers';
-
-const HOST = 'mac.tail1234.ts.net';
-const FORWARDED = { host: HOST, 'x-forwarded-proto': 'https', 'x-forwarded-for': '100.64.0.2', 'x-forwarded-host': HOST };
 
 const article = (id: string, over: Partial<FollowedArticle> = {}): FollowedArticle => ({
   id,
@@ -54,8 +50,8 @@ function fake() {
   return { followed, calls };
 }
 
-async function signedIn(followed: PodServices['followed'], opts: { publicHost?: boolean } = {}) {
-  const r = await run({ services: { followed } as Partial<PodServices>, ...(opts.publicHost ? { before: (d: string) => createRemote(d).saveRemote({ publicHost: HOST }) } : {}) });
+async function signedIn(followed: PodServices['followed']) {
+  const r = await run({ services: { followed } as Partial<PodServices> });
   const code = /#c=(.+)$/.exec(siteLink(r.dataDir))![1];
   const { session } = JSON.parse((await r.session(code)).body);
   const call = async (path: string, body?: unknown) => {
@@ -160,37 +156,15 @@ test('follow, unfollow and remove check every field before the pod is asked', as
   }
 });
 
-test('followed stories need a session, refuse a wrong method, and a paired phone may use them', async () => {
+test('followed stories need a session, refuse a wrong method', async () => {
   const { followed, calls } = fake();
-  const { r, call } = await signedIn(followed, { publicHost: true });
+  const { r, call } = await signedIn(followed);
   try {
     assert.equal((await r.request({ path: '/api/followed/' })).status, 401);
     assert.equal((await r.request({ path: '/api/followed/unfollow/', method: 'POST', headers: { origin: r.origin(), 'content-type': 'application/json' }, body: '{"id":"ts1"}' })).status, 401);
     assert.equal((await call('/api/followed/follow/')).status, 405, 'follow is a POST');
     assert.equal((await call('/api/followed/', {})).status, 405, 'the list is a GET');
     assert.equal(calls.length, 0);
-
-    // A phone pairs through the public address, then reads and changes its followed stories like this computer.
-    const start = await call('/api/pair/start/', {});
-    const code = /#([A-Z2-7]{10})$/.exec(start.body.url)![1];
-    const paired = await r.request({ path: '/api/pair/', method: 'POST', headers: { ...FORWARDED, origin: `https://${HOST}`, 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'iPhone' }) });
-    assert.equal(paired.status, 200);
-    const cookie = String(paired.headers['set-cookie']).split(';')[0];
-    const phone = (path: string, body?: unknown) =>
-      r.request({
-        path,
-        method: body === undefined ? 'GET' : 'POST',
-        headers: { ...FORWARDED, cookie, ...(body === undefined ? {} : { origin: `https://${HOST}`, 'content-type': 'application/json' }) },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    assert.equal((await phone('/api/followed/')).status, 200);
-    assert.equal((await phone('/api/followed/story/?id=ts1')).status, 200);
-    assert.equal((await phone('/api/followed/follow/', { text: 'Ajax' })).status, 200);
-    assert.equal((await phone('/api/followed/remove/', { id: 'ts1', articleId: 'a1' })).status, 200);
-    assert.equal((await phone('/api/followed/unfollow/', { id: 'ts1' })).status, 200);
-    const unpaired = await r.request({ path: '/api/followed/', headers: FORWARDED });
-    assert.equal(unpaired.status, 401, 'a phone that is not paired gets nothing');
-    assert.equal((await r.request({ path: '/api/followed/unfollow/', method: 'POST', headers: { ...FORWARDED, cookie, origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{"id":"ts1"}' })).status, 403, 'another origin cannot unfollow');
   } finally {
     await r.stop();
   }

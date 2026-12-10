@@ -66,9 +66,9 @@ test('the website always starts after mcp, and a website the person installed is
   const h = home();
   mkdirSync(h, { recursive: true });
   const write = (list: object[]) => writeFileSync(path.join(h, 'pod.json'), JSON.stringify({ dataServer: { url: 'https://example.org' }, plugins: list }));
-  write([{ package: '/old/web-plugin.cjs', config: { port: 1 } }, { package: 'sync' }, { package: '/old/mcp-plugin.cjs', config: { port: 2 } }]);
+  write([{ package: '/old/web-plugin.cjs', config: { port: 1 } }, { package: 'my-plugin' }, { package: '/old/mcp-plugin.cjs', config: { port: 2 } }]);
   assert.equal(await ensureConfig(h, dir, {}), 2);
-  assert.deepEqual(plugins(h), ['sync', path.join(dir, 'mcp-plugin.cjs'), path.join(dir, 'web-plugin.cjs')]);
+  assert.deepEqual(plugins(h), ['my-plugin', path.join(dir, 'mcp-plugin.cjs'), path.join(dir, 'web-plugin.cjs')]);
 
   write([{ package: 'mera-news-pod-mcp' }, { package: 'mera-news-pod-web', config: { port: 3 } }]);
   await ensureConfig(h, dir, {});

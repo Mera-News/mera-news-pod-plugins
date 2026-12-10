@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { before, test } from 'node:test';
@@ -224,5 +224,54 @@ test('a bad port in the config falls back to the default instead of stopping the
   } finally {
     await r.stop();
     blocker.close();
+  }
+});
+
+test('a request through a forwarder is refused, whatever Host it names', async () => {
+  const r = await run();
+  try {
+    for (const h of ['forwarded', 'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host']) {
+      assert.equal((await r.request({ headers: { [h]: h === 'forwarded' ? 'for=100.64.0.2' : 'x' } })).status, 403, h);
+    }
+    assert.equal((await r.request({})).status, 200);
+  } finally {
+    await r.stop();
+  }
+});
+
+const freePort = async () => {
+  const s = net.createServer();
+  await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
+  const { port } = s.address() as net.AddressInfo;
+  await new Promise((resolve) => s.close(resolve));
+  return port;
+};
+
+test('the port is kept in port.json across restarts', async () => {
+  const first = await run();
+  const kept = first.port();
+  await first.stop();
+  assert.deepEqual(JSON.parse(readFileSync(path.join(first.dataDir, 'port.json'), 'utf8')), { configured: 0, port: kept });
+  const second = await run({ home: first.home });
+  try {
+    assert.equal(second.port(), kept);
+  } finally {
+    await second.stop();
+  }
+});
+
+test('an older remote.json gives its port once, then it and the phone files are removed', async () => {
+  const port = await freePort();
+  const r = await run({
+    before: (d) => {
+      for (const f of ['remote.json', 'devices.json', 'pairing.json']) writeFileSync(path.join(d, f), f === 'remote.json' ? JSON.stringify({ publicHost: 'mac.example.net', port: { configured: 0, port } }) : '[]', { mode: 0o600 });
+    },
+  });
+  try {
+    assert.equal(r.port(), port);
+    for (const f of ['remote.json', 'devices.json', 'pairing.json']) assert.ok(!existsSync(path.join(r.dataDir, f)), f);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(r.dataDir, 'port.json'), 'utf8')), { configured: 0, port });
+  } finally {
+    await r.stop();
   }
 });
