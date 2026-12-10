@@ -1,7 +1,9 @@
-// "Keep Mera News running", macOS only for now: a LaunchAgent that runs this pod home with the
-// bundle's own server.cjs in its serve mode (the pod and its plugins, no stdio bridge), so the pod
-// keeps reading and stays reachable from a phone after the AI app quits. The app's own server.cjs
-// then finds the home locked and only bridges to it. Nothing is installed: it needs a Node.js the
+// "Start when my computer starts". Installed with the one command (the launcher file exists), it is
+// the system's own login entry for the launcher's supervisor: a LaunchAgent on macOS, a systemd user
+// unit on Linux, a Startup shortcut on Windows. Turning it off removes the entry only and never stops
+// Mera News. Without the launcher (the extension or plugin alone) it is the older macOS-only
+// LaunchAgent that runs this pod home with the bundle's own server.cjs in its serve mode; the app's
+// own server.cjs then finds the home locked and only bridges to it. That one needs a Node.js the
 // person already has, and says how to get one when there is none.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -9,12 +11,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { appHome, appPaths, installed } from './app-home';
 import { NewsError } from './news';
 
 export const LABEL = 'news.mera.pod';
 export const MIN_NODE = '22.13.0';
 export const NODE_DOWNLOAD = 'https://nodejs.org/en/download';
 export const BREW_INSTALL = 'brew install node';
+/** The macOS app the installer makes; its executable runs the launcher. */
+export const APP_BUNDLE_ID = 'news.mera.app';
+export const UNIT = 'mera-news.service';
+export const STARTUP_LINK = 'Mera News.lnk';
 
 export interface NodeFound {
   path: string;
@@ -36,6 +43,19 @@ export interface KeepRunningDeps {
   env: NodeJS.ProcessEnv;
   /** Whether this home's data server takes the key: false only for a clear refusal, null when that cannot be told. */
   keyAccepted(key: string): Promise<boolean | null>;
+  /** The person's home folder: the macOS app and the default pod home are under it. */
+  userHome: string;
+  /** The one-command install's home, and whether its launcher file exists. */
+  appHome: string;
+  installed(): boolean;
+  /** Runs systemctl with these arguments (`--user` included); throws when it fails. */
+  systemctl(args: string[]): void;
+  /** Writes a Windows shortcut at `file` running `target` with `args`. */
+  shortcut(file: string, target: string, args: string): void;
+  /** %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup */
+  startupDir: string;
+  /** Where systemd looks for user units. */
+  unitDir: string;
 }
 
 const KEY_CHECK_MS = 5000;
@@ -118,6 +138,58 @@ export function plist(node: string, serverFile: string, home: string): string {
 `;
 }
 
+/** The LaunchAgent of the one-command install: the macOS app's executable runs the supervisor, which exits 0 when one already runs. */
+export function launcherPlist(executable: string, podHome: string | null): string {
+  const env = podHome === null ? '' : `  <key>EnvironmentVariables</key>
+  <dict>
+    <key>MERA_POD_HOME</key><string>${xml(podHome)}</string>
+  </dict>
+`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${xml(executable)}</string>
+    <string>run</string>
+  </array>
+${env}  <key>AssociatedBundleIdentifiers</key>
+  <array>
+    <string>${APP_BUNDLE_ID}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>10</integer>
+</dict>
+</plist>
+`;
+}
+
+const noNewline = (s: string) => {
+  if (/[\r\n]/.test(s)) throw new NewsError('not_available', 'A folder Mera News uses has a line break in its name, so it cannot start when you log in.', 'Move Mera News to a folder without one.');
+  return s;
+};
+// systemd unquotes C-style and expands % specifiers in both; only ExecStart= expands $.
+const unitQuote = (s: string) => `"${noNewline(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
+const execQuote = (s: string) => unitQuote(s).replace(/\$/g, '$$$$');
+
+/** The systemd user unit of the one-command install. Enabled, it starts at login; turning it on does not start it now. */
+export function unitFile(launcher: string, podHome: string | null): string {
+  return `[Unit]
+Description=Mera News
+
+[Service]
+ExecStart=${execQuote(launcher)} run
+Restart=on-failure
+RestartSec=10
+${podHome === null ? '' : `Environment=${unitQuote(`MERA_POD_HOME=${podHome}`)}\n`}
+[Install]
+WantedBy=default.target
+`;
+}
+
 function writeFile(file: string, text: string, mode: number) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
@@ -126,7 +198,8 @@ function writeFile(file: string, text: string, mode: number) {
 }
 
 export function createKeepRunning(deps: KeepRunningDeps) {
-  const file = path.join(deps.agentsDir, `${LABEL}.plist`);
+  const file =
+    deps.platform === 'linux' ? path.join(deps.unitDir, UNIT) : deps.platform === 'win32' ? path.join(deps.startupDir, STARTUP_LINK) : path.join(deps.agentsDir, `${LABEL}.plist`);
   const secretsFile = path.join(deps.home, 'secrets.json');
   const job = `gui/${deps.uid}/${LABEL}`;
   const supported = deps.platform !== 'darwin' ? 'not_mac' : deps.serverFile ? 'yes' : 'not_bundled';
@@ -137,12 +210,28 @@ export function createKeepRunning(deps: KeepRunningDeps) {
       return null;
     }
   };
-  /** Ours: the serve mode, for this home. A LaunchAgent the person wrote under the same name (the pod's guide shows one) is never touched. */
-  const ours = (text: string) => text.includes('<string>serve</string>') && text.includes(`<key>MERA_POD_HOME</key><string>${xml(deps.home)}</string>`);
-  /** Ours, but naming a Node.js that is gone (a version manager's version was removed): launchd cannot start it. */
+  const app = appPaths(deps.appHome, deps.platform);
+  const macExecutable = path.join(deps.userHome, 'Applications', 'Mera News.app', 'Contents', 'MacOS', 'Mera News');
+  const defaultPodHome = path.join(deps.userHome, '.mera-news-pod');
+  // Named whenever it is not the default, so the entry always finds this home (MERA_POD_HOME set, in practice).
+  const envPodHome = deps.home === defaultPodHome ? null : deps.home;
+  /** The login entry this install writes for this home. */
+  const launcherEntry = () => (deps.platform === 'linux' ? unitFile(app.launcher, envPodHome) : launcherPlist(macExecutable, envPodHome));
+  /** The launcher form for this home: the same command, and this pod home named or, when none is named, the default one. */
+  const oursLauncher = (text: string) => {
+    const homeLine = deps.platform === 'linux' ? `Environment=${unitQuote(`MERA_POD_HOME=${deps.home}`)}` : `<key>MERA_POD_HOME</key><string>${xml(deps.home)}</string>`;
+    const forHome = text.includes(homeLine) || (!text.includes('MERA_POD_HOME') && envPodHome === null);
+    const command = deps.platform === 'linux' ? `\nExecStart=${execQuote(app.launcher)} run\n` : `<string>${xml(macExecutable)}</string>\n    <string>run</string>`;
+    return forHome && text.includes(command);
+  };
+  /** The serve form, for this home. */
+  const oursServe = (text: string) => text.includes('<string>serve</string>') && text.includes(`<key>MERA_POD_HOME</key><string>${xml(deps.home)}</string>`);
+  /** Ours: either form, for this home. A LaunchAgent the person wrote under the same name (the pod's guide shows one) is never touched. */
+  const ours = (text: string) => oursServe(text) || oursLauncher(text);
+  /** Ours, but naming a Node.js that is gone (a version manager's version was removed): launchd cannot start it. Without the launcher, its form cannot start either. */
   const broken = (text: string) => {
     const node = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(text)?.[1];
-    return !node || !fs.existsSync(unxml(node));
+    return !node || !fs.existsSync(unxml(node)) || oursLauncher(text);
   };
   const availableNow = () => {
     const text = read();
@@ -191,7 +280,7 @@ export function createKeepRunning(deps: KeepRunningDeps) {
     return { node: found.find((n) => atLeast(n.version)) ?? null, oldNode: found[0]?.version ?? null };
   }
 
-  async function state() {
+  async function legacyState() {
     const available = availableNow();
     const on = available === 'yes' && fs.existsSync(file);
     if (available !== 'yes') return { available, on };
@@ -217,10 +306,10 @@ export function createKeepRunning(deps: KeepRunningDeps) {
     };
   }
 
-  async function turnOn() {
+  async function legacyTurnOn() {
     if (availableNow() !== 'yes') throw new NewsError('not_available', 'Mera News can keep running on its own only on macOS, from the Mera News extension or plugin, and only when no other news.mera.pod LaunchAgent exists.', 'Keep your pod running yourself instead.');
     const current = read();
-    if (current !== null && !broken(current)) return state();
+    if (current !== null && !broken(current)) return legacyState();
     const { node: found } = await node();
     if (!found) throw new NewsError('no_node', `Mera News needs Node.js ${MIN_NODE.replace(/\.0$/, '')} or newer on this Mac to keep running on its own.`, 'Install it, then try again.');
     const key = await keyToSave();
@@ -240,16 +329,16 @@ export function createKeepRunning(deps: KeepRunningDeps) {
       throw new NewsError('launchd_refused', 'macOS did not start Mera News.', `Try again. If it keeps failing, look at ${logFile(deps.home)}.`);
     }
     noteStarted(deps.serverFile!);
-    return state();
+    return legacyState();
   }
 
-  async function turnOff() {
+  async function legacyTurnOff() {
     if (availableNow() === 'yes' && fs.existsSync(file)) {
       fs.rmSync(file, { force: true });
       // When this pod is the one launchd runs, stopping it now would cut off this reply.
       deps.launchctl(['bootout', job], true);
     }
-    return state();
+    return legacyState();
   }
 
   /**
@@ -263,7 +352,8 @@ export function createKeepRunning(deps: KeepRunningDeps) {
   async function refresh(): Promise<void> {
     try {
       const text = read();
-      if (supported !== 'yes' || text === null || !ours(text)) return;
+      // The launcher form is the launcher's to keep; an app start without the launcher only tends the serve form.
+      if (launcherMode() || supported !== 'yes' || text === null || !oursServe(text)) return;
       const key = await keyToSave();
       const before = key && fs.existsSync(secretsFile) ? fs.readFileSync(secretsFile, 'utf8') : null;
       if (key) saveKey(key);
@@ -295,6 +385,122 @@ export function createKeepRunning(deps: KeepRunningDeps) {
       // The next start tries again.
     }
   }
+
+  // --- Installed with the one command: the login entry runs the launcher's supervisor.
+
+  const launcherMode = () => (deps.platform === 'darwin' || deps.platform === 'linux' || deps.platform === 'win32') && deps.installed();
+  const launcherLog = path.join(app.logs, 'launcher.log');
+  const wscript = path.win32.join(deps.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+
+  const launcherAvailable = (): 'yes' | 'no_systemd' | 'other_agent' => {
+    if (deps.platform === 'linux') {
+      try {
+        deps.systemctl(['--user', 'show-environment']);
+      } catch {
+        return 'no_systemd';
+      }
+    }
+    if (deps.platform === 'win32') return 'yes';
+    const text = read();
+    return text !== null && !ours(text) ? 'other_agent' : 'yes';
+  };
+  // A serve-form agent left from before the install counts as off, so turning it on replaces it.
+  const launcherOn = () => (deps.platform === 'win32' ? fs.existsSync(file) : oursLauncher(read() ?? ''));
+
+  async function launcherState() {
+    const available = launcherAvailable();
+    if (available !== 'yes') return { available, on: false };
+    return {
+      available,
+      on: launcherOn(),
+      broken: false,
+      // The launcher brings its own Node.js.
+      node: { path: process.execPath, version: process.versions.node } as NodeFound,
+      oldNode: null,
+      minNode: MIN_NODE.replace(/\.0$/, ''),
+      install: null,
+      download: NODE_DOWNLOAD,
+      copiesKey: false,
+      log: launcherLog,
+    };
+  }
+
+  async function launcherTurnOn() {
+    const available = launcherAvailable();
+    if (available === 'no_systemd') throw new NewsError('not_available', 'This computer has no systemd user session, so Mera News cannot start when you log in.', 'Start Mera News yourself after you log in.');
+    if (available !== 'yes') throw new NewsError('not_available', `A login item you set up yourself already uses the name Mera News needs (${file}), so Mera News leaves it as it is.`, 'Start Mera News yourself after you log in.');
+    if (launcherOn()) return launcherState();
+    if (deps.platform === 'win32') {
+      fs.mkdirSync(deps.startupDir, { recursive: true });
+      try {
+        deps.shortcut(file, wscript, `"${app.hidden}" run`);
+      } catch {
+        fs.rmSync(file, { force: true });
+        throw new NewsError('startup_refused', 'Windows did not set Mera News to start when you sign in.', 'Try again.');
+      }
+    } else if (deps.platform === 'linux') {
+      writeFile(file, launcherEntry(), 0o644);
+      try {
+        deps.systemctl(['--user', 'daemon-reload']);
+        // Enabled only: Mera News already runs, and a second supervisor would only find it running.
+        deps.systemctl(['--user', 'enable', UNIT]);
+      } catch {
+        fs.rmSync(file, { force: true });
+        try {
+          deps.systemctl(['--user', 'daemon-reload']);
+        } catch {
+          // Gone either way at the next login.
+        }
+        throw new NewsError('startup_refused', 'Linux did not set Mera News to start when you log in.', `Try again. If it keeps failing, look at ${launcherLog}.`);
+      }
+    } else {
+      writeFile(file, launcherEntry(), 0o644);
+      // shortcut: a serve-form agent being replaced may be the pod answering this request; bootout then ends it before bootstrap, and the new agent first runs at the next login. Upgrade if people turn this on through such a pod.
+      try {
+        deps.launchctl(['bootout', job]);
+      } catch {
+        // Not loaded: the usual case.
+      }
+      try {
+        // RunAtLoad starts a second supervisor now, which exits 0 on the launcher lock while one runs.
+        deps.launchctl(['bootstrap', `gui/${deps.uid}`, file]);
+      } catch {
+        fs.rmSync(file, { force: true });
+        throw new NewsError('launchd_refused', 'macOS did not set Mera News to start when you log in.', `Try again. If it keeps failing, look at ${launcherLog}.`);
+      }
+    }
+    return launcherState();
+  }
+
+  /** Removes the login entry only: Mera News keeps running until it is stopped or the computer restarts. */
+  async function launcherTurnOff() {
+    if (deps.platform === 'win32') fs.rmSync(file, { force: true });
+    else {
+      const text = read();
+      if (text !== null && ours(text)) {
+        if (deps.platform === 'linux') {
+          try {
+            deps.systemctl(['--user', 'disable', UNIT]);
+          } catch {
+            // Removing the file is what counts.
+          }
+        }
+        fs.rmSync(file, { force: true });
+        if (deps.platform === 'linux') {
+          try {
+            deps.systemctl(['--user', 'daemon-reload']);
+          } catch {
+            // systemd reads the folder again at the next login.
+          }
+        }
+      }
+    }
+    return launcherState();
+  }
+
+  const state = () => (launcherMode() ? launcherState() : legacyState());
+  const turnOn = () => (launcherMode() ? launcherTurnOn() : legacyTurnOn());
+  const turnOff = () => (launcherMode() ? launcherTurnOff() : legacyTurnOff());
 
   return { state, turnOn, turnOff, refresh, file };
 }
@@ -338,5 +544,24 @@ export function systemDeps(home: string, serverFile: string): KeepRunningDeps {
     },
     env: process.env,
     keyAccepted: (key) => dataServerTakesKey(home, key),
+    userHome: os.homedir(),
+    appHome: appHome(),
+    installed: () => installed(appHome()),
+    systemctl(args) {
+      execFileSync('systemctl', args, { stdio: 'ignore', timeout: 15_000 });
+    },
+    shortcut(file, target, args) {
+      // The paths reach PowerShell through the environment, so no quoting in them can change the script.
+      const script = '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:MERA_NEWS_LNK); $s.TargetPath = $env:MERA_NEWS_LNK_TARGET; $s.Arguments = $env:MERA_NEWS_LNK_ARGS; $s.Save()';
+      execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        env: { ...process.env, MERA_NEWS_LNK: file, MERA_NEWS_LNK_TARGET: target, MERA_NEWS_LNK_ARGS: args },
+        stdio: 'ignore',
+        timeout: 30_000,
+        windowsHide: true,
+      });
+    },
+    startupDir: path.win32.join(process.env.APPDATA || path.win32.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'),
+    // systemd looks under XDG_CONFIG_HOME when it is set, ~/.config otherwise.
+    unitDir: path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd', 'user'),
   };
 }

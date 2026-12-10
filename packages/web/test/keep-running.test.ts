@@ -6,20 +6,22 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { atLeast, codeOf, createKeepRunning, dataServerTakesKey, LABEL, plist, startedFile, type KeepRunningDeps, type NodeFound } from '../src/keep-running';
+import { atLeast, codeOf, createKeepRunning, dataServerTakesKey, LABEL, launcherPlist, plist, startedFile, unitFile, type KeepRunningDeps, type NodeFound } from '../src/keep-running';
 
 const KEY = 'news-key-from-the-app-0123456789';
 // A Node.js that exists on every machine the tests run on: an agent naming a missing one is broken.
 const NODE = process.execPath;
 
-function setup(over: Partial<KeepRunningDeps> & { found?: NodeFound[]; failBootstrap?: boolean; failKickstart?: { times: number } } = {}) {
+function setup(over: Partial<KeepRunningDeps> & { found?: NodeFound[]; failBootstrap?: boolean; failKickstart?: { times: number }; homeName?: string } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-running-'));
-  const home = path.join(root, 'home & co');
+  const home = path.join(root, over.homeName ?? 'home & co');
   fs.mkdirSync(home);
   const serverFile = path.join(root, 'server', 'server.cjs');
   fs.mkdirSync(path.dirname(serverFile));
   fs.writeFileSync(serverFile, '');
   const calls: { args: string[]; later: boolean }[] = [];
+  const sys: string[][] = [];
+  const links: { file: string; target: string; args: string }[] = [];
   // The news key in secrets.json at the moment of each launchctl call.
   const keyAtCall: (string | undefined)[] = [];
   const deps: KeepRunningDeps = {
@@ -43,9 +45,19 @@ function setup(over: Partial<KeepRunningDeps> & { found?: NodeFound[]; failBoots
     env: { MERA_POD_DATA_API_KEY: KEY },
     // Unless a test says otherwise, the data server cannot be asked.
     keyAccepted: async () => null,
+    userHome: root,
+    appHome: path.join(root, 'Mera News app'),
+    installed: () => false,
+    systemctl: (args) => void sys.push(args),
+    shortcut(file, target, args) {
+      links.push({ file, target, args });
+      fs.writeFileSync(file, 'lnk');
+    },
+    startupDir: path.join(root, 'Startup'),
+    unitDir: path.join(root, 'config', 'systemd', 'user'),
     ...over,
   };
-  return { k: createKeepRunning(deps), deps, calls, keyAtCall, home, serverFile, file: path.join(deps.agentsDir, `${LABEL}.plist`) };
+  return { k: createKeepRunning(deps), deps, calls, sys, links, keyAtCall, root, home, serverFile, file: path.join(deps.agentsDir, `${LABEL}.plist`) };
 }
 
 /** As after the agent was started on the files beside `serverFile`: an app start then has no update to apply. */
@@ -403,4 +415,183 @@ test('a restart after an update that fails is tried again at the next app start,
   await k.refresh();
   assert.deepEqual(calls.map((c) => c.args[0]), ['kickstart', 'kickstart']);
   assert.equal(fs.readFileSync(startedFile(home), 'utf8').trim(), codeOf(path.dirname(serverFile)));
+});
+
+// --- Installed with the one command: the login entry runs the launcher.
+
+const MAC_APP = (root: string) => path.join(root, 'Applications', 'Mera News.app', 'Contents', 'MacOS', 'Mera News');
+
+test('installed on macOS: turning it on writes a LaunchAgent that runs the Mera News app with run, and starts it', async () => {
+  // The default pod home: no MERA_POD_HOME in the agent.
+  const { k, calls, root, file } = setup({ installed: () => true, env: {}, homeName: '.mera-news-pod' });
+  const off = await k.state();
+  assert.deepEqual([off.available, off.on, off.copiesKey, off.log], ['yes', false, false, path.join(root, 'Mera News app', 'logs', 'launcher.log')]);
+  assert.ok(off.node, 'the launcher brings its own Node.js, so none is asked for');
+  assert.equal((await k.turnOn()).on, true);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.equal(text, launcherPlist(MAC_APP(root), null));
+  assert.ok(text.includes(`<string>${MAC_APP(root)}</string>\n    <string>run</string>`));
+  assert.match(text, /<key>AssociatedBundleIdentifiers<\/key>\s*<array>\s*<string>news\.mera\.app<\/string>/);
+  assert.match(text, /<key>KeepAlive<\/key><dict><key>SuccessfulExit<\/key><false\/><\/dict>/);
+  assert.match(text, /<key>ThrottleInterval<\/key><integer>10<\/integer>/);
+  assert.ok(!text.includes('MERA_POD_HOME') && !text.includes('serve'));
+  if (process.platform === 'darwin') execFileSync('plutil', ['-lint', file], { stdio: 'pipe' });
+  assert.deepEqual(calls, [
+    { args: ['bootout', 'gui/501/news.mera.pod'], later: false },
+    { args: ['bootstrap', 'gui/501', file], later: false },
+  ]);
+  await k.turnOn();
+  assert.equal(calls.length, 2, 'on again does nothing');
+});
+
+test('installed on macOS: a pod home other than the default goes into the agent, XML-escaped', async () => {
+  const { k, home, root, file } = setup({ installed: () => true });
+  await k.turnOn();
+  const text = fs.readFileSync(file, 'utf8');
+  assert.equal(text, launcherPlist(MAC_APP(root), home));
+  assert.ok(text.includes(`<key>MERA_POD_HOME</key><string>${home.replace('&', '&amp;')}</string>`));
+  if (process.platform === 'darwin') execFileSync('plutil', ['-lint', file], { stdio: 'pipe' });
+  assert.equal((await k.state()).on, true);
+});
+
+test('installed on macOS: turning it off removes the LaunchAgent and never stops Mera News', async () => {
+  const { k, calls, file } = setup({ installed: () => true });
+  await k.turnOn();
+  calls.length = 0;
+  assert.equal((await k.turnOff()).on, false);
+  assert.ok(!fs.existsSync(file));
+  assert.deepEqual(calls, []);
+});
+
+test('installed on macOS: an agent from before the install counts as off and turning it on replaces it; an app start leaves the new one alone', async () => {
+  const { k, calls, home, root, serverFile, file } = setup({ installed: () => true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, plist(NODE, serverFile, home));
+  const before = await k.state();
+  assert.deepEqual([before.available, before.on], ['yes', false]);
+  await k.turnOn();
+  assert.equal(fs.readFileSync(file, 'utf8'), launcherPlist(MAC_APP(root), home));
+  assert.deepEqual(calls.map((c) => c.args[0]), ['bootout', 'bootstrap']);
+  fs.writeFileSync(path.join(path.dirname(serverFile), 'mcp-plugin.cjs'), 'new code');
+  await k.refresh();
+  assert.equal(calls.length, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), launcherPlist(MAC_APP(root), home));
+});
+
+test('installed on macOS: a LaunchAgent the person wrote is never touched', async () => {
+  const { k, calls, file } = setup({ installed: () => true });
+  const handWritten = '<plist><dict><key>Label</key><string>news.mera.pod</string></dict></plist>\n';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, handWritten);
+  assert.deepEqual(await k.state(), { available: 'other_agent', on: false });
+  await assert.rejects(k.turnOn(), { code: 'not_available' });
+  await k.turnOff();
+  assert.equal(fs.readFileSync(file, 'utf8'), handWritten);
+  assert.deepEqual(calls, []);
+});
+
+test('without the launcher, an app start leaves a launcher agent alone, and the setting calls it broken', async () => {
+  const { k, calls, home, root, file } = setup();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, launcherPlist(MAC_APP(root), home));
+  await k.refresh();
+  assert.equal(fs.readFileSync(file, 'utf8'), launcherPlist(MAC_APP(root), home));
+  assert.deepEqual(calls, []);
+  const s = await k.state();
+  assert.deepEqual([s.available, s.on, (s as { broken?: boolean }).broken], ['yes', true, true]);
+});
+
+const LINUX_APP = '/home/a b/.mera-news & 100% $HOME';
+
+test('installed on Linux: turning it on writes the user unit and enables it without starting it', async () => {
+  const { k, sys, calls, home, deps } = setup({ platform: 'linux', installed: () => true, appHome: LINUX_APP });
+  const unit = path.join(deps.unitDir, 'mera-news.service');
+  const off = await k.state();
+  assert.deepEqual([off.available, off.on], ['yes', false]);
+  assert.equal((await k.turnOn()).on, true);
+  const text = fs.readFileSync(unit, 'utf8');
+  assert.equal(text, unitFile(`${LINUX_APP}/mera-news`, home));
+  // Quoted and absolute; systemd's % and $ are doubled so the path arrives as written.
+  assert.ok(text.includes('\nExecStart="/home/a b/.mera-news & 100%% $$HOME/mera-news" run\n'));
+  assert.ok(text.includes(`\nEnvironment="MERA_POD_HOME=${home}"\n`));
+  assert.match(text, /\nRestart=on-failure\nRestartSec=10\n/);
+  assert.match(text, /\[Install\]\nWantedBy=default\.target\n/);
+  assert.deepEqual(
+    sys.filter((a) => a[1] !== 'show-environment'),
+    [
+      ['--user', 'daemon-reload'],
+      ['--user', 'enable', 'mera-news.service'],
+    ],
+  );
+  assert.ok(!sys.flat().some((a) => a === '--now' || a === 'start' || a === 'restart'));
+  assert.deepEqual(calls, []);
+  const n = sys.length;
+  await k.turnOn();
+  assert.ok(sys.slice(n).every((a) => a[1] === 'show-environment'), 'on again does nothing');
+});
+
+test('installed on Linux: turning it off disables and removes the unit and never stops Mera News', async () => {
+  const { k, sys, deps } = setup({ platform: 'linux', installed: () => true, appHome: LINUX_APP, env: {}, homeName: '.mera-news-pod' });
+  await k.turnOn();
+  const unit = path.join(deps.unitDir, 'mera-news.service');
+  assert.ok(!fs.readFileSync(unit, 'utf8').includes('MERA_POD_HOME'), 'the default pod home is not named');
+  sys.length = 0;
+  assert.equal((await k.turnOff()).on, false);
+  assert.ok(!fs.existsSync(unit));
+  assert.deepEqual(
+    sys.filter((a) => a[1] !== 'show-environment'),
+    [
+      ['--user', 'disable', 'mera-news.service'],
+      ['--user', 'daemon-reload'],
+    ],
+  );
+  assert.ok(!sys.flat().some((a) => a === '--now' || a === 'stop'));
+});
+
+test('installed on Linux with no systemd user session, it says so and writes nothing', async () => {
+  const { k, deps } = setup({
+    platform: 'linux',
+    installed: () => true,
+    systemctl(args) {
+      throw new Error(`Failed to connect to bus: ${args.join(' ')}`);
+    },
+  });
+  assert.deepEqual(await k.state(), { available: 'no_systemd', on: false });
+  await assert.rejects(k.turnOn(), { code: 'not_available' });
+  assert.ok(!fs.existsSync(deps.unitDir));
+});
+
+test('installed on Linux: a unit systemd refuses to enable is removed again', async () => {
+  const { k, deps } = setup({
+    platform: 'linux',
+    installed: () => true,
+    systemctl(args) {
+      if (args[1] === 'enable') throw new Error('Failed to enable unit');
+    },
+  });
+  await assert.rejects(k.turnOn(), { code: 'startup_refused' });
+  assert.ok(!fs.existsSync(path.join(deps.unitDir, 'mera-news.service')));
+});
+
+test('installed on Windows: turning it on makes a Startup shortcut to wscript running the launcher, and off deletes it', async () => {
+  const APP = 'C:\\Users\\A & B\\AppData\\Local\\Mera News';
+  const { k, links, calls, sys, deps } = setup({ platform: 'win32', installed: () => true, appHome: APP, env: { SystemRoot: 'D:\\Windows' } });
+  const lnk = path.join(deps.startupDir, 'Mera News.lnk');
+  assert.deepEqual([(await k.state()).available, (await k.state()).on], ['yes', false]);
+  assert.equal((await k.turnOn()).on, true);
+  assert.deepEqual(links, [{ file: lnk, target: 'D:\\Windows\\System32\\wscript.exe', args: `"${APP}\\mera-news.vbs" run` }]);
+  await k.turnOn();
+  assert.equal(links.length, 1, 'on again does nothing');
+  assert.equal((await k.turnOff()).on, false);
+  assert.ok(!fs.existsSync(lnk));
+  assert.deepEqual([calls, sys], [[], []]);
+});
+
+test('installed off macOS, Linux and Windows, or not installed off macOS, it is not offered', async () => {
+  for (const over of [{ platform: 'freebsd' as const, installed: () => true }, { platform: 'win32' as const }]) {
+    const { k, links } = setup(over);
+    assert.deepEqual(await k.state(), { available: 'not_mac', on: false });
+    await assert.rejects(k.turnOn(), { code: 'not_available' });
+    assert.deepEqual(links, []);
+  }
 });
