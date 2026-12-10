@@ -1,6 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/top-bar';
 import { useConnection } from '@/components/session';
@@ -10,9 +11,16 @@ const ASK = 'Open Mera News from its icon, or ask your assistant to open it.';
 /** Shows the page once the pod has let this tab in, and says what to do until then. */
 export function Gate({ children }: { children: ReactNode }) {
   const c = useConnection();
+  const router = useRouter();
+  const path = usePathname();
+  const step = c.kind === 'ready' ? c.status.firstRun?.step : undefined;
+  const toStart = !!step && step !== 'done' && !path.startsWith('/start/');
+  useEffect(() => {
+    if (toStart) router.replace('/start/');
+  }, [toStart, router]);
   switch (c.kind) {
     case 'ready':
-      return children;
+      return toStart ? null : children;
     case 'connecting':
       return (
         <div role="status" className="flex flex-col items-center gap-4 px-6 py-16 text-center text-muted-foreground max-md:flex-1 max-md:justify-center max-md:text-[16px] md:px-7">
@@ -20,6 +28,20 @@ export function Gate({ children }: { children: ReactNode }) {
           <img src="/mark.png" alt="" width={64} height={64} className="size-16 rounded-[16px] md:hidden" />
           <p>Connecting to Mera News</p>
         </div>
+      );
+    case 'restarting':
+      return (
+        <div role="status" className="flex flex-col items-center gap-4 px-6 py-16 text-center text-muted-foreground max-md:flex-1 max-md:justify-center max-md:text-[16px] md:px-7">
+          <p>Mera News is restarting</p>
+        </div>
+      );
+    case 'restart-failed':
+      return (
+        <Empty title="Mera News did not come back.">
+          <Button className="mt-4" onClick={() => location.reload()}>
+            Try again
+          </Button>
+        </Empty>
       );
     case 'no-link':
       return (

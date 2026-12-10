@@ -119,7 +119,7 @@ function DesktopFeed() {
               </span>{' '}
               <span className="text-muted-foreground">
                 Ask your assistant to pick, or{' '}
-                <Link href="/you/#ai" className="text-accent-foreground underline decoration-primary/60 underline-offset-[3px] hover:decoration-primary">
+                <Link href="/settings/#ai" className="text-accent-foreground underline decoration-primary/60 underline-offset-[3px] hover:decoration-primary">
                   add an AI service
                 </Link>
                 .

@@ -14,8 +14,12 @@ It has four tabs:
 - World: top stories for the world or any country, each as a full-coverage story with the reports
   from other publishers, and search.
 - Following: the stories you follow and each one's timeline.
-- You: your facts and their topics to review, when your assistant shows your digest, your AI
-  service, Mera News on this computer, Appearance (light, dark or system), Keep running and Sign out.
+- You: your facts and their topics to review.
+- Settings (pinned at the bottom of the side bar, a row on You on a phone): news source and AI
+  service, Mera News on this computer, Start when my computer starts, Connect an AI agent and your
+  digest, Appearance (light, dark or system), Update, Sign out and Remove Mera News. A section
+  index sits on the left on a wide screen. While Mera News restarts, the page says so and returns
+  when it is back. A first run is sent to the setup at `/start/`.
 
 Clicking a headline opens Mera's article detail with the story's other reports and Follow this
 story. "Read on" with the publisher's name goes to the publisher's site. Every headline shows in
@@ -27,7 +31,7 @@ a chat with Mera inside the website is coming. The website has no box for adding
 ## Your AI service
 
 An AI service is optional. Without one, your assistant writes the topics and picks the stories
-through the MCP tools. To add one, open You > AI service:
+through the MCP tools. To add one, open Settings > News source and AI:
 
 - Pick a provider: Anthropic, OpenAI, OpenRouter, Google Gemini, Mistral, Groq, or Other for any
   service with a chat completions API.
@@ -50,12 +54,12 @@ The site opens from a link that works once, for 10 minutes, in one browser:
   calls the `open_news_site` tool for the link.
 - With a pod you run yourself, run `mera-news-pod-web link --home <your pod folder>`.
 
-The browser stays signed in, across restarts of the pod, until it goes 30 days unused. To sign out every tab, use Sign out on the You page, or stop the pod and delete
+The browser stays signed in, across restarts of the pod, until it goes 30 days unused. To sign out every tab, use Sign out in Settings, or stop the pod and delete
 `sessions.json` from the web plugin's data folder.
 
 ## Keep running (macOS)
 
-You > Keep Mera News running adds a login item, so the pod runs without the AI app. It needs Node.js
+Settings > Start when my computer starts adds a login item, so the pod runs without the AI app. It needs Node.js
 22.13 or newer, which Mera News does not install for you. That pod reads its news key from
 `secrets.json`. The app's key is saved there when there is none. A key you change in the app's
 settings replaces the saved one at the app's next start, but only when the news server refuses the

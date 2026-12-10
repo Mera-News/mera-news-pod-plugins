@@ -1,20 +1,14 @@
 'use client';
 
-import { ChevronDown, MapPin, Settings, UserRound } from 'lucide-react';
+import { ChevronDown, ChevronRight, MapPin, Settings } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Panel, PhoneHeader, Pills } from '@/components/phone/ui';
+import { Panel, PhoneHeader } from '@/components/phone/ui';
 import { AddFactNote, FactBoard, reviewDue, statusLine, type Fact } from '@/components/profile';
 import { useApi, type ApiError, type Status } from '@/components/session';
-import { AiServiceSection, AppearanceSection, DigestSection, KeepRunningSection, PodSection } from '@/components/settings';
 import { Button } from '@/components/ui/button';
 import { plural } from '@/lib/news';
 import { cn } from '@/lib/utils';
-
-type Tab = 'profile' | 'settings';
-
-/** Links into the settings (#ai from the Feed) open the Settings pill. */
-const SETTINGS = ['#settings', '#ai', '#digest', '#pod', '#appearance', '#keep-running'];
-const tabOf = (): Tab => (SETTINGS.includes(location.hash) ? 'settings' : 'profile');
 
 function FactRow({ fact, hasAi, onChanged }: { fact: Fact; hasAi: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
@@ -80,46 +74,14 @@ function PlacesCard() {
   );
 }
 
-/** You on a phone, as in the app: Profile (facts and their topics, and how to add one) and Settings (digest, AI service, Mera News). */
+/** You on a phone, as in the app: the profile (facts and their topics, and how to add one), and a row to Settings. */
 export function PhoneYou({ status, profile, error, reload }: { status: Status; profile: { facts: Fact[] } | null; error: ApiError | null; reload: () => void }) {
-  const [tab, setTab] = useState<Tab>(tabOf);
   const hasAi = !!status.ai;
-  // Fixed when the page opens, so saving the first AI service does not move its card away.
-  const [aiFirst] = useState(!status.ai);
-
-  useEffect(() => {
-    const onHash = () => setTab(tabOf());
-    // A link from the Feed changes the address after this page first renders, with no hashchange.
-    onHash();
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-  // A link to one setting lands on it once the Settings pill shows it.
-  useEffect(() => {
-    if (tab === 'settings' && location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  }, [tab]);
-
-  const go = (t: Tab) => {
-    setTab(t);
-    history.replaceState(null, '', t === 'settings' ? '#settings' : location.pathname);
-    window.scrollTo({ top: 0 });
-  };
-
   return (
     <>
       <PhoneHeader>
-        <h1 className="sr-only">You</h1>
-        <Pills
-          label="You"
-          value={tab}
-          onChange={go}
-          pills={[
-            { value: 'profile', label: 'Profile', icon: UserRound },
-            { value: 'settings', label: 'Settings', icon: Settings },
-          ]}
-        />
+        <h1 className="text-[22px] font-bold">You</h1>
       </PhoneHeader>
-      {tab === 'profile' ? (
         <div className="flex flex-col gap-3 px-4 pt-3 pb-6">
           <p className="px-1 text-[14px] text-pretty text-muted-foreground">
             What Mera News knows about you. It stays on this computer, and Mera Labs keeps no copy.
@@ -157,34 +119,12 @@ export function PhoneYou({ status, profile, error, reload }: { status: Status; p
           <Panel className="p-4">
             <AddFactNote className="text-[15px]" />
           </Panel>
+          <Link href="/settings/" className="flex min-h-14 items-center gap-3 rounded-[16px] border bg-card px-4 py-3 text-[16px]">
+            <Settings aria-hidden className="size-5 text-muted-foreground" />
+            <span className="flex-1">Settings</span>
+            <ChevronRight aria-hidden className="size-5 text-muted-foreground" />
+          </Link>
         </div>
-      ) : (
-        <div className="flex flex-col gap-3 px-4 pt-3 pb-6">
-          {/* With no AI service, adding one comes first. */}
-          {!aiFirst && (
-            <Panel className="p-4">
-              <DigestSection />
-            </Panel>
-          )}
-          <Panel className="p-4">
-            <AiServiceSection status={status} onSaved={reload} />
-          </Panel>
-          {aiFirst && (
-            <Panel className="p-4">
-              <DigestSection />
-            </Panel>
-          )}
-          <Panel className="p-4">
-            <PodSection status={status} />
-          </Panel>
-          <Panel className="p-4">
-            <AppearanceSection />
-          </Panel>
-          <Panel className="p-4">
-            <KeepRunningSection />
-          </Panel>
-        </div>
-      )}
     </>
   );
 }

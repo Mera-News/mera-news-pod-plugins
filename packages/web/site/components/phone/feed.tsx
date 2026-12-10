@@ -62,7 +62,7 @@ function CountsCard({ summary, ai, partial }: { summary: FeedSummary; ai: boolea
           </span>{' '}
           <span className="text-muted-foreground">
             Ask your assistant to pick, or{' '}
-            <Link href="/you/#ai" className={LINK}>
+            <Link href="/settings/#ai" className={LINK}>
               add an AI service
             </Link>
             .

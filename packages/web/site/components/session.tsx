@@ -14,6 +14,8 @@ export interface Status {
   /** `model` serves chat and topics, `relevanceModel` rates articles; `reasons` is false while no reason is written for a pick. */
   ai: { host: string; model: string; relevanceModel: string; reasons: boolean } | null;
   dataServer: { host: string };
+  /** Present while the first-run setup is unfinished. */
+  firstRun?: { step: string };
 }
 
 export type Connection =
@@ -23,6 +25,8 @@ export type Connection =
   | { kind: 'ended' }
   | { kind: 'offline' }
   | { kind: 'unavailable' }
+  | { kind: 'restarting' }
+  | { kind: 'restart-failed' }
   | { kind: 'ready'; status: Status };
 
 // In localStorage, so every tab of this browser shares it. The pod keeps a session across restarts until 30 days unused, 20 newer sessions, or Sign out.
@@ -82,6 +86,9 @@ async function readStatus(session: string): Promise<Connection> {
 
 const Context = createContext<Connection>({ kind: 'connecting' });
 export const useConnection = () => useContext(Context);
+const RestartContext = createContext<() => void>(() => undefined);
+/** Call after a change that restarts the pod: the page waits for it, then goes back to ready. */
+export const useRestarting = () => useContext(RestartContext);
 
 /** A request the pod could not answer, in words the page can show: what happened and what to do. */
 export class ApiError extends Error {
@@ -128,6 +135,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
+  const restarting = useCallback(() => {
+    setConnection({ kind: 'restarting' });
+    const until = Date.now() + 120_000;
+    const poll = async () => {
+      const session = stored.get();
+      const next = session ? await readStatus(session) : { kind: 'offline' as const };
+      if (next.kind === 'ready' || next.kind === 'ended') return setConnection(next);
+      if (Date.now() >= until) return setConnection({ kind: 'restart-failed' });
+      setTimeout(() => void poll(), 1000);
+    };
+    setTimeout(() => void poll(), 1000);
+  }, []);
+
   const call = useCallback(async (path: string, body?: object) => {
     let res: Response;
     try {
@@ -150,7 +170,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <Context.Provider value={connection}>
-      <ApiContext.Provider value={api}>{children}</ApiContext.Provider>
+      <RestartContext.Provider value={restarting}>
+        <ApiContext.Provider value={api}>{children}</ApiContext.Provider>
+      </RestartContext.Provider>
     </Context.Provider>
   );
 }
