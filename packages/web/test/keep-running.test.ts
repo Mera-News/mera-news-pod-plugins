@@ -436,12 +436,9 @@ test('installed on macOS: turning it on writes a LaunchAgent that runs the Mera 
   assert.match(text, /<key>ThrottleInterval<\/key><integer>10<\/integer>/);
   assert.ok(!text.includes('MERA_POD_HOME') && !text.includes('serve'));
   if (process.platform === 'darwin') execFileSync('plutil', ['-lint', file], { stdio: 'pipe' });
-  assert.deepEqual(calls, [
-    { args: ['bootout', 'gui/501/news.mera.pod'], later: false },
-    { args: ['bootstrap', 'gui/501', file], later: false },
-  ]);
+  assert.deepEqual(calls, [{ args: ['bootstrap', 'gui/501', file], later: false }]);
   await k.turnOn();
-  assert.equal(calls.length, 2, 'on again does nothing');
+  assert.equal(calls.length, 1, 'on again does nothing');
 });
 
 test('installed on macOS: a pod home other than the default goes into the agent, XML-escaped', async () => {
@@ -461,6 +458,40 @@ test('installed on macOS: turning it off removes the LaunchAgent and never stops
   assert.equal((await k.turnOff()).on, false);
   assert.ok(!fs.existsSync(file));
   assert.deepEqual(calls, []);
+});
+
+test('installed on macOS: off and on again while the agent started at login runs Mera News never stops it', async () => {
+  // As launchd: the agent loaded at login stays loaded once its file is gone, and bootout stops what it runs.
+  let loaded = true;
+  const calls: string[][] = [];
+  const { k, root, home, file } = setup({
+    installed: () => true,
+    launchctl(args) {
+      calls.push(args);
+      if (args[0] === 'bootout') loaded = false;
+      if (args[0] === 'print' && !loaded) throw new Error('113: Could not find service');
+      if (args[0] === 'bootstrap' && loaded) throw new Error('5: Input/output error');
+      if (args[0] === 'bootstrap') loaded = true;
+    },
+  });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, launcherPlist(MAC_APP(root), home));
+  await k.turnOff();
+  assert.equal((await k.turnOn()).on, true);
+  assert.ok(!calls.some((a) => a[0] === 'bootout'), 'bootout would stop the running Mera News');
+  assert.equal(fs.readFileSync(file, 'utf8'), launcherPlist(MAC_APP(root), home));
+});
+
+test('installed on macOS: an agent launchd refuses to load is removed again', async () => {
+  const { k, file } = setup({
+    installed: () => true,
+    launchctl(args) {
+      if (args[0] === 'bootstrap') throw new Error('5: Input/output error');
+      if (args[0] === 'print') throw new Error('113: Could not find service');
+    },
+  });
+  await assert.rejects(k.turnOn(), { code: 'launchd_refused' });
+  assert.ok(!fs.existsSync(file));
 });
 
 test('installed on macOS: an agent from before the install counts as off and turning it on replaces it; an app start leaves the new one alone', async () => {

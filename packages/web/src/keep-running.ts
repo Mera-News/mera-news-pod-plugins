@@ -390,6 +390,14 @@ export function createKeepRunning(deps: KeepRunningDeps) {
 
   const launcherMode = () => (deps.platform === 'darwin' || deps.platform === 'linux' || deps.platform === 'win32') && deps.installed();
   const launcherLog = path.join(app.logs, 'launcher.log');
+  const loadedNow = () => {
+    try {
+      deps.launchctl(['print', job]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const wscript = path.win32.join(deps.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
 
   const launcherAvailable = (): 'yes' | 'no_systemd' | 'other_agent' => {
@@ -454,19 +462,26 @@ export function createKeepRunning(deps: KeepRunningDeps) {
         throw new NewsError('startup_refused', 'Linux did not set Mera News to start when you log in.', `Try again. If it keeps failing, look at ${launcherLog}.`);
       }
     } else {
+      const previous = read();
       writeFile(file, launcherEntry(), 0o644);
+      // Only a serve-form agent is booted out: a launcher-form one still loaded after Off runs this Mera News, and bootout would stop it.
       // shortcut: a serve-form agent being replaced may be the pod answering this request; bootout then ends it before bootstrap, and the new agent first runs at the next login. Upgrade if people turn this on through such a pod.
-      try {
-        deps.launchctl(['bootout', job]);
-      } catch {
-        // Not loaded: the usual case.
+      if (previous !== null && oursServe(previous)) {
+        try {
+          deps.launchctl(['bootout', job]);
+        } catch {
+          // Not loaded.
+        }
       }
       try {
         // RunAtLoad starts a second supervisor now, which exits 0 on the launcher lock while one runs.
         deps.launchctl(['bootstrap', `gui/${deps.uid}`, file]);
       } catch {
-        fs.rmSync(file, { force: true });
-        throw new NewsError('launchd_refused', 'macOS did not set Mera News to start when you log in.', `Try again. If it keeps failing, look at ${launcherLog}.`);
+        // Still loaded from this login (turned off, then on): launchd reads the new file at the next one.
+        if (!loadedNow()) {
+          fs.rmSync(file, { force: true });
+          throw new NewsError('launchd_refused', 'macOS did not set Mera News to start when you log in.', `Try again. If it keeps failing, look at ${launcherLog}.`);
+        }
       }
     }
     return launcherState();
