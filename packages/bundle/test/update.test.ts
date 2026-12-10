@@ -171,3 +171,29 @@ test('a version that is not plain is never used as a path', async () => {
   await assert.rejects(downloadVersion(opts(app, '../x')), /Not a version/);
   await assert.rejects(downloadVersion(opts(app, 'v1.2.0')), /Not a version/);
 });
+
+// Windows cannot delete a running node.exe, and an AI app's agent keeps an old version's running.
+test('a passed trial settles even when an old version cannot be deleted', { skip: platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const app = home();
+  for (const v of ['1.0.5', '1.2.0']) fs.mkdirSync(path.join(app, 'versions', v));
+  const locked = path.join(app, 'versions', '1.0.0', 'node');
+  fs.mkdirSync(locked);
+  fs.writeFileSync(path.join(locked, 'node'), '');
+  fs.chmodSync(locked, 0o500);
+  try {
+    switchTo(app, '1.2.0', platform);
+    trialPassed(app);
+    assert.equal(trialPending(app), null);
+    assert.deepEqual(fs.readdirSync(path.join(app, 'versions')).sort(), ['1.0.0', '1.1.0', '1.2.0']);
+  } finally {
+    fs.chmodSync(locked, 0o700);
+  }
+});
+
+test('a passed trial deletes nothing when current cannot be read', () => {
+  const app = home();
+  fs.writeFileSync(path.join(app, 'previous'), '1.0.0\n');
+  fs.rmSync(path.join(app, 'current'));
+  trialPassed(app);
+  assert.deepEqual(fs.readdirSync(path.join(app, 'versions')).sort(), ['1.0.0', '1.1.0']);
+});

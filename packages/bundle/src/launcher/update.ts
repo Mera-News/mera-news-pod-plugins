@@ -204,14 +204,22 @@ export function trialPending(appHome: string): string | null {
 export function trialPassed(appHome: string): void {
   const p = appPaths(appHome);
   fs.rmSync(p.pendingUpdate, { force: true });
-  const keep = new Set([currentVersion(appHome), readText(p.previous)]);
+  const cur = currentVersion(appHome);
+  if (!cur) return;
+  const keep = new Set([cur, readText(p.previous)]);
   let entries: string[] = [];
   try {
     entries = fs.readdirSync(p.versions);
   } catch {
     return;
   }
-  for (const e of entries) if (!keep.has(e)) fs.rmSync(path.join(p.versions, e), { recursive: true, force: true });
+  for (const e of entries) {
+    if (keep.has(e)) continue;
+    // A version still in use (Windows will not delete a running node.exe) is left for the next pass.
+    try {
+      fs.rmSync(path.join(p.versions, e), { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 /** The new version did not start: never offer it again and point current back at previous. */
