@@ -49,7 +49,7 @@ export function NotGrowingNote({ className }: { className?: string }) {
   return (
     <p className={cn('text-pretty text-muted-foreground', className)}>
       A followed story grows only while Mera News reads the news, and reading needs an AI service.{' '}
-      <Link href="/you/#ai" className={LINK}>
+      <Link href="/settings/#ai" className={LINK}>
         Add an AI service
       </Link>{' '}
       to keep these stories up to date.
