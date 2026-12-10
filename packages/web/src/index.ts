@@ -11,7 +11,8 @@ import { hostAllowed, originAllowed } from './guard';
 import { ADDRESS_FILE, checkCode, LINK_KEY_FILE, readPrivate } from './link';
 import { feed, FEED_PAGE } from './feed';
 import { createFollowed } from './followed';
-import { article, createCountries, NewsError, search, storyReports, topStories } from './news';
+import { article, createCountries, NewsError, publication, publicationArticles, search, storyReports, topStories } from './news';
+import { createSources } from './sources';
 import { loadSite, type SiteFile } from './site';
 import { createYou } from './you';
 import { createKeepRunning, systemDeps } from './keep-running';
@@ -190,6 +191,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   const countries = createCountries(services);
   const you = createYou(services, ctx.dataDir);
   const followed = createFollowed(services);
+  const sources = createSources(services);
   // Each argument is checked here; a bad one answers the pod's error shape with what to do.
   const arg = (q: URLSearchParams, key: string, pattern: RegExp, fallback?: string) => {
     const v = q.get(key) ?? fallback;
@@ -211,14 +213,18 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
         Number(arg(q, 'limit', /^(0|30)$/, String(FEED_PAGE))),
         q.has('fact') ? arg(q, 'fact', /^[\w.:-]{1,100}$/) : null,
       ),
+    '/api/publication/': (q) => publication(services, arg(q, 'name', /^(?=[\s\S]*\S)[\s\S]{1,200}$/), q.has('c') ? arg(q, 'c', /^[A-Z]{2,3}$/) : undefined),
+    '/api/publication/articles/': (q) => publicationArticles(services, arg(q, 'id', /^[\w.:-]{1,100}$/), cursor(q)),
     '/api/search/': (q) => search(services, arg(q, 'q', /^(?=[\s\S]*\S)[\s\S]{1,200}$/).trim()),
     ...you.reads,
     ...followed.reads,
+    ...sources.reads,
     '/api/keep-running/': () => keepRunning.state(),
   };
   const writes: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
     ...you.writes,
     ...followed.writes,
+    ...sources.writes,
     async '/api/keep-running/'(body) {
       if (typeof body.on !== 'boolean') throw new NewsError('bad_input', 'Say whether Mera News keeps running.', 'Reload the page and try again.');
       const r = await (body.on ? keepRunning.turnOn() : keepRunning.turnOff());

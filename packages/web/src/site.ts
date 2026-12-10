@@ -34,7 +34,7 @@ export function csp(html: string): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https:",
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https://auth.mera.news",
     "manifest-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",

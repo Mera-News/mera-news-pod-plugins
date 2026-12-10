@@ -27,6 +27,9 @@ const SEARCH = 'query SearchNews($query: String!, $limit: Int) { searchNews(quer
 // The by-ids reply names the language and publisher differently from the other two.
 const BY_IDS = 'query GetArticlesForTopicsByIds($articleIds: [ID!]!) { articlesForTopicsByIds(articleIds: $articleIds) { articles { _id title title_en article_url image_url pubDate language_code publication_name maxClusterSize } } }';
 const CLUSTERS = 'query ClusterMembershipsForArticles($articleIds: [ID!]!) { clusterMembershipsForArticles(articleIds: $articleIds) { articleId clusters { clusterId stableClusterId confidence } } }';
+const PROFILE = 'query PublicationProfile($name: String, $countryCode: String) { publicationProfile(name: $name, countryCode: $countryCode) { newsPublisherId name displayName countryCode languages homepageUrl subscriptionUri } }';
+const BY_PUBLISHER = `query GetArticlesForPublisher($newsPublisherId: ID!, $first: Int, $after: String, $order: PublisherArticleOrder) { articlesForPublisher(newsPublisherId: $newsPublisherId, first: $first, after: $after, order: $order) { articles { ${ARTICLE} } pageInfo { endCursor hasNextPage } } }`;
+const NEWEST = `query GetArticlesForCountry($countryCode: String, $first: Int, $after: String, $order: PublisherArticleOrder) { articlesForCountry(countryCode: $countryCode, first: $first, after: $after, order: $order) { articles { ${ARTICLE} } pageInfo { endCursor hasNextPage } } }`;
 const COUNTRIES = 'query AllCountries { allCountries }';
 
 /** Stories asked for per page, and reports per page of one story (the server's most). */
@@ -46,6 +49,8 @@ export interface Story extends Report {
   image?: string;
   /** How many reports of this story Mera News holds, this one included. */
   reports: number;
+  /** Set when the list is the newest articles because the server holds no top headlines (the one-computer store). */
+  newest?: true;
 }
 export interface Country {
   code: string;
@@ -147,6 +152,15 @@ export async function topStories(services: Services, country: string, after: str
       return page(null);
     })
   ).topHeadlinesForCountry;
+  if (got.headlines.length === 0 && !after) {
+    // The one-computer store builds no headlines: show the newest articles instead.
+    type Newest = { articlesForCountry: { articles: ArticleIn[]; pageInfo: { endCursor?: string | null; hasNextPage: boolean } } };
+    const n = (await ask<Newest>(services, 'GetArticlesForCountry', NEWEST, { countryCode: country === 'GLOBAL' ? null : country, first: STORIES_PER_PAGE, after: null, order: 'NEWEST' })).articlesForCountry;
+    return {
+      stories: await withEnglish(services, n.articles.flatMap((a) => storyOut(a, 1) ?? []).map((s) => ({ ...s, newest: true as const }))),
+      nextCursor: cursorOf(n.pageInfo),
+    };
+  }
   return {
     stories: await withEnglish(services, got.headlines.flatMap((h) => storyOut(h.article, h.clusterSize ?? 1) ?? [])),
     nextCursor: cursorOf(got.pageInfo),
@@ -160,6 +174,36 @@ export async function storyReports(services: Services, id: string, after: string
   const got = (await ask<Reply>(services, 'GetNewsClusterForArticle', STORY, { articleId: id, first: REPORTS_PER_PAGE, after })).newsClusterForArticle;
   if (!got) return { reports: [] as Report[], nextCursor: null };
   return { reports: await withEnglish(services, got.articles.articles.flatMap((a) => reportOut(a) ?? [])), nextCursor: cursorOf(got.articles.pageInfo) };
+}
+
+/** A publication's profile, found by its name as a headline shows it (and its country when known). */
+export async function publication(services: Services, name: string, countryCode?: string) {
+  const got = await ask<{ publicationProfile: Record<string, unknown> | null }>(services, 'PublicationProfile', PROFILE, { name, countryCode: countryCode ?? null });
+  const p = got.publicationProfile;
+  if (!p || typeof p.newsPublisherId !== 'string') throw new NewsError('unknown_publication', 'This publication is not in the news Mera News reads.', 'Go back to your news.');
+  const langs = Array.isArray(p.languages) ? p.languages.filter((l): l is string => typeof l === 'string').slice(0, 20).map((l) => l.slice(0, 12)) : [];
+  return {
+    profile: {
+      newsPublisherId: p.newsPublisherId.slice(0, 100),
+      name: text(p.name, 200),
+      displayName: text(p.displayName, 200),
+      countryCode: text(p.countryCode, 3),
+      languages: langs,
+      homepageUrl: web(p.homepageUrl, /^https?:\/\//) ?? null,
+      subscriptionUri: web(p.subscriptionUri, /^https?:\/\//) ?? null,
+    },
+  };
+}
+
+/** One page of a publication's newest articles. */
+export async function publicationArticles(services: Services, id: string, after: string | null) {
+  type Reply = { articlesForPublisher: { articles: ArticleIn[]; pageInfo: { endCursor?: string | null; hasNextPage: boolean } } };
+  const got = (await ask<Reply>(services, 'GetArticlesForPublisher', BY_PUBLISHER, { newsPublisherId: id, first: 30, after, order: 'NEWEST' })).articlesForPublisher;
+  return {
+    articles: await withEnglish(services, got.articles.flatMap((a) => storyOut(a, 1) ?? [])),
+    endCursor: got.pageInfo.endCursor ?? null,
+    hasNextPage: Boolean(got.pageInfo.hasNextPage),
+  };
 }
 
 /** One article as a story, for an article detail opened from a link: its image and how many reports its story has. */
