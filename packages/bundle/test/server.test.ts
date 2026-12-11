@@ -403,7 +403,7 @@ describe('the bundle, run as an AI app runs it', () => {
 
   it('the plugin folder carries this build', () => {
     // The marketplaces install from git, so the built files are committed; CI rebuilds and compares.
-    const fresh = [...['server.cjs', 'mcp-plugin.cjs', 'web-plugin.cjs', 'THIRD-PARTY-NOTICES.txt'], ...files(path.join(dist, 'web')).map((f) => path.relative(dist, f))].sort();
+    const fresh = [...['server.cjs', 'mcp-plugin.cjs', 'web-plugin.cjs', 'THIRD-PARTY-NOTICES.txt'], ...files(path.join(dist, 'web')).map((f) => path.relative(dist, f).split(path.sep).join('/'))].sort(); // git names use /, Windows paths use \
     const committed = execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD', 'plugins/mera-news/server/'], { cwd: repo, encoding: 'utf8' })
       .trim()
       .split('\n')
