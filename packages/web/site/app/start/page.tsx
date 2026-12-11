@@ -24,28 +24,28 @@ function Start({ status }: { status: Status }) {
   useEffect(() => {
     if (!saved || saved === 'done') router.replace('/');
   }, [saved, router]);
-  // The AI screen reads the status as it is now, not as the page opened.
-  useEffect(() => {
-    get<Status>('/api/status/').then(setLive, () => undefined);
-  }, [get, step]);
-
-  // The step is saved before the move, so a restart resumes in place.
+  // The step is saved before the move, so a restart resumes in place. The status is read again before
+  // the move too: the profile screen is skipped on a null AI, and the AI screen may just have set one.
   const go = useCallback(
     (next: Step) => {
-      void post('/api/first-run/', { step: next }).catch(() => undefined).finally(() => setStep(next));
+      void post('/api/first-run/', { step: next })
+        .catch(() => undefined)
+        .then(() => get<Status>('/api/status/').then(setLive, () => undefined))
+        .finally(() => setStep(next));
     },
-    [post],
+    [get, post],
   );
   const finish = useCallback(async () => {
     if (once.current) return;
     once.current = true;
     try {
       await post('/api/first-run/', { step: 'done' });
-      router.replace('/');
+      // A full load: the session still holds the status read at open, whose step would send the gate back here.
+      location.replace('/');
     } catch {
       once.current = false;
     }
-  }, [post, router]);
+  }, [post]);
 
   return (
     <main className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-6 px-6 py-4 md:px-8">

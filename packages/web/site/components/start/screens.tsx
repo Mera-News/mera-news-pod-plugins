@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { AiTeach } from '@/components/ai-teach';
 import { OnboardingFlow } from '@/components/onboarding/flow';
-import { ApiError, useApi, usePost, useRestarting, type Status } from '@/components/session';
+import { ApiError, useApi, usePost, type Status } from '@/components/session';
 import { NewsSourceChooser, StarterPicker } from '@/components/settings/news-source';
 import { Button } from '@/components/ui/button';
 
