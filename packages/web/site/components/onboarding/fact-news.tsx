@@ -10,8 +10,8 @@ import type { StepProps } from '@/lib/onboarding';
 import { t } from '@/lib/onboarding-copy';
 
 const POLL_MS = 2000;
-/** The lane is asked again while it is empty, for about a minute; the onboarding group's line covers the rest. */
-const MAX_TRIES = 30;
+/** The lane is asked again while it is empty or still being read, for about three minutes; the onboarding group's line covers the rest. */
+const MAX_TRIES = 90;
 const NOTE_MS = 3000;
 
 /**
@@ -30,8 +30,10 @@ export function FactNews({ state, nth = 1, onDone }: StepProps) {
 
   const quiet = group != null && group.cards.length === 0 && groupSettled(group);
   const stories = page?.stories ?? [];
+  // Keep asking while Mera is still reading, so verdicts land on the cards one by one.
+  const reading = stories.some((s) => !s.verdict);
   useEffect(() => {
-    if (!factId || stories.length > 0 || quiet) return undefined;
+    if (!factId || (stories.length > 0 && !reading) || quiet) return undefined;
     let live = true;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,7 +42,7 @@ export function FactNews({ state, nth = 1, onDone }: StepProps) {
         (p) => {
           if (!live) return;
           setPage(p);
-          if (p.stories.length === 0 && ++tries < MAX_TRIES) timer = setTimeout(load, POLL_MS);
+          if ((p.stories.length === 0 || p.stories.some((s) => !s.verdict)) && ++tries < MAX_TRIES) timer = setTimeout(load, POLL_MS);
         },
         () => {
           if (live && ++tries < MAX_TRIES) timer = setTimeout(load, POLL_MS);
@@ -51,7 +53,7 @@ export function FactNews({ state, nth = 1, onDone }: StepProps) {
       live = false;
       clearTimeout(timer);
     };
-  }, [get, factId, stories.length, quiet]);
+  }, [get, factId, stories.length, reading, quiet]);
 
   useContinue(stories.length > 0 || groupSettled(group) ? { onPress: onDone } : null);
 
@@ -70,6 +72,7 @@ export function FactNews({ state, nth = 1, onDone }: StepProps) {
     <section className="flex flex-col gap-2 pb-28">
       <p className="text-[17px] font-semibold">{moment}</p>
       <h2 className="text-[17px] font-semibold">{t('onboarding.v2.news.heading')}</h2>
+      {reading && <ReadingLine done={(fact?.picked ?? 0) + (fact?.leftOut ?? 0)} total={fact?.matched ?? stories.length} />}
       <Lane
         lane={{
           fact: { id: factId, statement: fact?.statement ?? group?.subject ?? '' },
@@ -99,5 +102,17 @@ export function FactNews({ state, nth = 1, onDone }: StepProps) {
         )}
       </div>
     </section>
+  );
+}
+
+/** Under the title while Mera reads: the app's "Reading 3 of 20 for you", with a moving bar. */
+function ReadingLine({ done, total }: { done: number; total: number }) {
+  return (
+    <div role="progressbar" aria-label={t('feed.processing.readingProgress', { done, total })} className="flex flex-col gap-1.5">
+      <p className="text-[14px] text-muted-foreground">{t('feed.processing.readingProgress', { done, total })}</p>
+      <div className="h-1 w-full max-w-[320px] overflow-hidden rounded-full bg-muted">
+        <div className="h-full w-1/3 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+      </div>
+    </div>
   );
 }

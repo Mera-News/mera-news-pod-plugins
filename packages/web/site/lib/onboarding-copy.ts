@@ -32,6 +32,7 @@ const COPY = {
   'onboarding.v2.sources.placeholder': "a publication",
   'onboarding.v2.news.world': "A few headlines from {{place}}",
   'onboarding.v2.news.reading': "Mera is reading",
+  'feed.processing.readingProgress': "Reading {{done}} of {{total}} for you",
   'onboarding.v2.news.moreInFeed': "More news for you in your Feed.",
   'onboarding.v2.news.readLater': "You can read this & more once you've completed onboarding.",
   'onboarding.v2.news.aroundWorld': "around the world",

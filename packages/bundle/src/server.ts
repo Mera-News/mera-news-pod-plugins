@@ -130,7 +130,10 @@ async function serve(): Promise<void> {
       for (const line of await pod.probe(pod.loadConfig(home), realFetch)) console.error(line);
     } catch (error) {
       if (!/another pod is running/.test(oneLine(error))) throw error instanceof pod.ConfigError ? new Error(error.message) : error;
-      if (!said) console.error('Mera News is open in an app, so this starts when that app quits.');
+      if (!said) {
+        console.error('Mera News is open in an app, so this starts when that app quits.');
+        if (launcher && process.connected) process.send!({ meraNews: 'blocked' });
+      }
       said = true;
       await new Promise((r) => (timer = setTimeout(r, LOCK_RETRY_MS)));
     }

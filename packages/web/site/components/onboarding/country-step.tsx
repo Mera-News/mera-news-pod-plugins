@@ -30,7 +30,7 @@ function browserRegion(): string | undefined {
 /**
  * "I live in ___". Typing asks the pod for matching countries, the browser's region first. A pick saves
  * the country and stays on the page: the answered sentence can be clicked to change it, and the
- * country's news shows beside it (under it on a phone). Continue shows once that news has answered.
+ * country's news shows under it. Continue shows once that news has answered.
  */
 export function CountryStep({ state, onSaved, onDone }: StepProps) {
   const api = useOnboardingApi();

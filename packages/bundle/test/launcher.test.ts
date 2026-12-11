@@ -270,6 +270,21 @@ describe('the launcher: supervisor, control server and commands', { skip: proces
     assert.equal((await status()).running, false);
   });
 
+  it('open says another app holds Mera News instead of timing out', { timeout: 60_000 }, async () => {
+    const lock = acquireLock(path.join(podHome, 'data', 'pod.lock.db')); // as the Claude extension does
+    try {
+      const started = Date.now();
+      const r = await cmd('open');
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, /already open in another app/);
+      assert.ok(Date.now() - started < 30_000, 'it does not wait out the minute');
+      assert.equal((await status()).pod, 'blocked');
+    } finally {
+      lock.release();
+    }
+    assert.equal((await cmd('stop')).code, 0);
+  });
+
   it('uninstall removes the install and keeps the profile', { timeout: 30_000 }, async () => {
     const r = await cmd('uninstall');
     assert.equal(r.code, 0, r.stderr);

@@ -27,7 +27,7 @@ const FIRST_CHECK_MS = 60_000;
 const CHECK_EVERY_MS = 24 * 60 * 60_000;
 export const RELAUNCH = 75;
 
-type PodState = 'starting' | 'ready' | 'waiting' | 'stopped';
+type PodState = 'starting' | 'ready' | 'blocked' | 'waiting' | 'stopped';
 type StoreState = 'off' | 'starting' | 'ready' | 'failed';
 
 const log = (line: string) => console.error(`${new Date().toISOString()} ${line}`);
@@ -334,6 +334,9 @@ export async function run(): Promise<void> {
         podFails = 0;
         for (const w of readyWaiters) w();
         readyWaiters = [];
+        return;
+      case 'blocked': // another app (the Claude extension) holds the pod home; the pod takes over when it quits
+        podState = 'blocked';
         return;
       case 'restart':
         return void restart();

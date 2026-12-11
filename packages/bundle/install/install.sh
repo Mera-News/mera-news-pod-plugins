@@ -54,7 +54,7 @@ if [ ! -d "$DIR" ]; then
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/mera-news.XXXXXX") || fail 'no temporary folder could be made.' "$AGAIN"
   trap 'rm -rf "$TMP"' EXIT
   printf 'Downloading Mera News %s for %s\n' "$VERSION" "$TARGET"
-  curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" -o "$TMP/$ARCHIVE" "$BASE/$ARCHIVE" || fail "the download of $ARCHIVE failed." "Check the internet connection. $AGAIN"
+  curl -fSL --progress-bar --proto "$PROTO" --proto-redir "$PROTO" -o "$TMP/$ARCHIVE" "$BASE/$ARCHIVE" || fail "the download of $ARCHIVE failed." "Check the internet connection. $AGAIN"
   curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" -o "$TMP/SHA256SUMS" "$BASE/SHA256SUMS" || fail 'the download of SHA256SUMS failed.' "Check the internet connection. $AGAIN"
   expected=$(awk -v f="$ARCHIVE" '$2 == f || $2 == "*" f { print $1; exit }' "$TMP/SHA256SUMS")
   [ -n "$expected" ] || fail "SHA256SUMS does not list $ARCHIVE." "$AGAIN"

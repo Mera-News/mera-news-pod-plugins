@@ -19,7 +19,8 @@ const newest = (dir: string): number =>
 
 /** One running copy of the bundle, spoken to over stdio as an AI app would. */
 function startServer(dir: string, home: string, extraEnv: NodeJS.ProcessEnv) {
-  const env: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, ...extraEnv };
+  // MERA_NEWS_APP_HOME: never this computer's own install, which would turn the run into a bridge to it
+  const env: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, MERA_NEWS_APP_HOME: path.join(home, 'no-app'), ...extraEnv };
   delete env.NODE_OPTIONS; // plain node, as the app runs it
   const child = spawn(process.execPath, [path.join(dir, 'server.cjs')], { env, stdio: 'pipe' }) as ChildProcessWithoutNullStreams;
   process.on('exit', () => child.kill('SIGKILL'));
@@ -159,7 +160,7 @@ describe('the bundle, run as an AI app runs it', () => {
   it('with no AI service the assistant writes the topics, and news_for_profile sends only them', async () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'mera-bundle-home-'));
     const hint = () => {
-      const env: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home };
+      const env: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, MERA_NEWS_APP_HOME: path.join(home, 'no-app') };
       delete env.NODE_OPTIONS;
       const run = spawnSync(process.execPath, [path.join(dir, 'server.cjs'), 'session-hint'], { env, encoding: 'utf8', timeout: 10_000 });
       assert.equal(run.status, 0, run.stderr);
@@ -305,7 +306,7 @@ describe('the bundle, run as an AI app runs it', () => {
     const app = startServer(dir, home, env);
     await connect(app);
 
-    const serveEnv: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, ...env };
+    const serveEnv: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, MERA_NEWS_APP_HOME: path.join(home, 'no-app'), ...env };
     delete serveEnv.NODE_OPTIONS;
     const serve = spawn(process.execPath, [path.join(dir, 'server.cjs'), 'serve'], { env: serveEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     process.on('exit', () => serve.kill('SIGKILL'));
@@ -356,7 +357,7 @@ describe('the bundle, run as an AI app runs it', () => {
     const app = startServer(dir, home, env);
     await connect(app);
 
-    const serveEnv: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, ...env };
+    const serveEnv: NodeJS.ProcessEnv = { ...process.env, MERA_POD_HOME: home, MERA_NEWS_APP_HOME: path.join(home, 'no-app'), ...env };
     delete serveEnv.NODE_OPTIONS;
     const serve = spawn(process.execPath, [path.join(dir, 'server.cjs'), 'serve'], { env: serveEnv, stdio: ['ignore', 'pipe', 'pipe'] });
     process.on('exit', () => serve.kill('SIGKILL'));

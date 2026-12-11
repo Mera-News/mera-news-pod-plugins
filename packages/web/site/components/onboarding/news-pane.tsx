@@ -16,13 +16,13 @@ const POLL_MS = 2000;
 const NOTE_MS = 3000;
 
 /**
- * A page with a question and its news: two columns on a computer, the question (about 520px) staying
- * put while the news scrolls with the page; stacked on a phone. The bottom clears the floating Continue.
+ * A page with a question and its news under it, as the world page shows them, on every screen size.
+ * The bottom clears the floating Continue.
  */
 export function StepColumns({ question, news }: { question: ReactNode; news?: ReactNode }) {
   return (
-    <div className="grid grid-cols-[minmax(0,520px)_minmax(0,1fr)] items-start gap-10 pb-28 max-md:grid-cols-1 max-md:gap-6">
-      <div className="flex flex-col gap-[18px] md:sticky md:top-6">{question}</div>
+    <div className="flex flex-col gap-10 pb-28 max-md:gap-6">
+      <div className="flex max-w-[520px] flex-col gap-[18px]">{question}</div>
       <div className="min-w-0">{news}</div>
     </div>
   );

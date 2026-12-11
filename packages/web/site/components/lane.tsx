@@ -1,5 +1,6 @@
 'use client';
 
+import { t } from '@/lib/onboarding-copy';
 import { ChevronDown, Sparkles } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Headline } from '@/components/headline';
@@ -99,6 +100,12 @@ function Card({ s, image, names, preview, onPreviewPress }: { s: FeedStory; imag
       <Headline report={s} size="card" opens={detailLink(fromFeed(s, names))} preview={preview} onPreviewPress={onPreviewPress} />
       {picked ? (
         <Reason verdict={s.verdict!} />
+      ) : preview ? (
+        // Onboarding: Mera reads the lane one story at a time, so each card waits visibly for its turn.
+        <p role="status" className="flex items-center gap-2 text-[12px] text-muted-foreground">
+          <span aria-hidden className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+          {t('onboarding.v2.news.reading')}
+        </p>
       ) : (
         <p className="text-[12px] text-muted-foreground">Not judged yet</p>
       )}

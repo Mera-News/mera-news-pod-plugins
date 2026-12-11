@@ -100,6 +100,10 @@ function spawnLauncher(app: string): void {
   fs.closeSync(log);
 }
 
+class Blocked extends Error {}
+const blocked = (app: string) =>
+  new Blocked(`Mera News is installed, and it is already open in another app, such as Claude Desktop. Quit that app and Mera News starts here by itself. Then open it with: ${appPaths(app).launcher} open`);
+
 /** Starts Mera News when it is not running, and waits until the pod is ready. */
 export async function ensureRunning(app: string): Promise<void> {
   if (!(await launcherStatus(app))) {
@@ -108,7 +112,9 @@ export async function ensureRunning(app: string): Promise<void> {
   }
   const until = Date.now() + START_WAIT_MS;
   while (Date.now() < until) {
-    if ((await launcherStatus(app))?.pod === 'ready') return;
+    const pod = (await launcherStatus(app))?.pod;
+    if (pod === 'ready') return;
+    if (pod === 'blocked') throw blocked(app);
     await sleep(500);
   }
   throw new Error(`Mera News did not start in a minute. Look at ${path.join(appPaths(app).logs, 'launcher.log')} and pod.log beside it.`);
@@ -262,6 +268,12 @@ export async function uninstall(app: string, deleteData: boolean): Promise<void>
 /** The installer's last step: this version, already unpacked under versions/, becomes the current one. */
 export async function runSetup(app: string, args: string[]): Promise<void> {
   await setup({ appHome: app, versionDir: path.dirname(__dirname), platform: process.platform, home: os.homedir(), icon: !args.includes('--no-icon') });
-  if (!args.includes('--no-open')) await open(app);
-  else await out('Mera News is installed. Open it with: mera-news open\n');
+  if (!args.includes('--no-open')) {
+    try {
+      await open(app);
+    } catch (e) {
+      if (!(e instanceof Blocked)) throw e;
+      await out(`${e.message}\n`); // installed fine; only the first open waits on the other app
+    }
+  } else await out('Mera News is installed. Open it with: mera-news open\n');
 }
