@@ -20,6 +20,7 @@ const POD_COPY: Record<string, [string, string]> = {
   not_found: ['Mera News cannot find this article.', 'Open the chat from another article.'],
   unknown_card: ['This is no longer in the chat.', 'Start a new chat and try again.'],
   card_expired: ['This was already answered.', 'Look at the chat as it is now.'],
+  card_blocked: ["This can't be done right now.", 'Look at the chat as it is now, then try again.'],
 };
 async function inSiteWords<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -103,9 +104,9 @@ export function createChat(services: PodServices) {
     '/api/chat/open/': (b) => inSiteWords(() => chat().open(openArgs(b))),
     async '/api/chat/send/'(b) {
       if (!text(b.text, 1, 2000)) throw bad('A message is 1 to 2000 characters.');
-      // A message refused while a turn runs shows as the view it met.
-      await inSiteWords(() => chat().send(b.text as string));
-      return view();
+      // A message refused while a turn runs is `accepted: false`, with the view it met.
+      const { accepted } = await inSiteWords(() => chat().send(b.text as string));
+      return { accepted, view: await view() };
     },
     async '/api/chat/stop/'() {
       chat().stop();
@@ -128,7 +129,20 @@ export function createChat(services: PodServices) {
     // Watch before the first view is read, so a change made meanwhile is sent after it.
     let head = false;
     let missed = false;
-    const line = (v: ChatView) => void res.write(`${JSON.stringify(v)}\n`);
+    // shortcut: a slow reader gets only the latest view when it drains, never the ones between.
+    let latest: ChatView | null = null;
+    const line = (v: ChatView) => {
+      if (latest || res.writableNeedDrain) {
+        if (!latest) res.once('drain', () => {
+          const v2 = latest;
+          latest = null;
+          if (v2 && !ended) line(v2);
+        });
+        latest = v;
+        return;
+      }
+      res.write(`${JSON.stringify(v)}\n`);
+    };
     const unwatch = chat().watch((v) => (head ? line(v) : (missed = true)));
     let first: ChatView;
     try {

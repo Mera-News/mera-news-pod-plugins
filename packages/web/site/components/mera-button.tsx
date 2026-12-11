@@ -75,8 +75,9 @@ export function MeraButton() {
         }
         // The click that follows a drag must not open the chat.
         const stop = (ev: Event) => ev.stopImmediatePropagation();
-        e.currentTarget.addEventListener('click', stop, { capture: true, once: true });
-        setTimeout(() => e.currentTarget?.removeEventListener('click', stop, { capture: true }), 0);
+        const el = e.currentTarget;
+        el.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener('click', stop, { capture: true }), 0);
       }}
       onPointerCancel={() => {
         start.current = null;

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { test } from 'node:test';
 import type { ChatView, PodServices } from 'mera-news-pod/plugin-api';
-import { HEARTBEAT_MS } from '../src/chat';
+import { HEARTBEAT_MS, createChat } from '../src/chat';
 import { siteLink } from '../src/link';
 import { run, type Running } from './helpers';
 
@@ -131,7 +132,7 @@ test('open, send and act reach the pod as given, and every action answers the po
     assert.deepEqual((await post('/api/chat/open/', { page: 'world', subject: 'Utrecht' })).body, view({ conversationId: 'opened' }));
     await post('/api/chat/open/', { article: 'art-1.x', follow: true, ignored: 1 });
     await post('/api/chat/open/', { followStory: true, draft: 'the bridge' });
-    assert.deepEqual((await post('/api/chat/send/', { text: 'Hello Mera' })).body, view());
+    assert.deepEqual((await post('/api/chat/send/', { text: 'Hello Mera' })).body, { accepted: true, view: view() });
     await post('/api/chat/stop/', {});
     await post('/api/chat/retry/', {});
     assert.deepEqual((await post('/api/chat/new/', {})).body, view({ conversationId: 'new' }));
@@ -237,4 +238,44 @@ test('the stream sends the view and each watched view as JSON lines, beats every
     assert.equal(f.listeners.size, 0);
     assert.equal(beats.size, 0);
   });
+});
+
+test('a refused message answers accepted false with the view it met, and a blocked card has page words', async () => {
+  const f = fakeChat({
+    send: async () => ({ accepted: false }),
+    act: async () => Promise.reject(podError('card_blocked')),
+  });
+  const { r, post } = await signedIn(f.chat);
+  await using(r, async () => {
+    assert.deepEqual((await post('/api/chat/send/', { text: 'Hi' })).body, { accepted: false, view: view() });
+    const blocked = await post('/api/chat/act/', { card: 'c:0', type: 'skipFacts' });
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.error, 'card_blocked');
+    assert.equal(blocked.body.message, "This can't be done right now.");
+  });
+});
+
+test('the stream keeps only the latest view while the reader is not draining, and sends it on drain', async () => {
+  const f = fakeChat();
+  const req = Object.assign(new EventEmitter(), { destroyed: false });
+  const wrote: string[] = [];
+  const res = Object.assign(new EventEmitter(), {
+    writableNeedDrain: false,
+    writeHead: () => {},
+    write: (s: string) => (wrote.push(s), true),
+  });
+  const done = createChat({ chat: f.chat } as PodServices).streams['/api/chat/stream/'](req as never, res as never);
+  await done;
+  assert.equal(wrote.length, 1);
+  res.writableNeedDrain = true;
+  f.emit(view({ phase: 'a' }));
+  f.emit(view({ phase: 'b' }));
+  f.emit(view({ phase: 'c' }));
+  assert.equal(wrote.length, 1);
+  res.writableNeedDrain = false;
+  res.emit('drain');
+  assert.deepEqual(wrote.slice(1).map((l) => JSON.parse(l).phase), ['c']);
+  f.emit(view({ phase: 'd' }));
+  assert.equal(JSON.parse(wrote[2]).phase, 'd');
+  req.emit('close');
 });

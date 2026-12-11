@@ -94,6 +94,12 @@ export function useFollowed() {
     }
   }, [get]);
   useEffect(() => void reload(), [reload]);
+  // A follow saved in the chat panel: the list is stale once it closes.
+  useEffect(() => {
+    const on = () => void reload();
+    window.addEventListener('mera:chat-closed', on);
+    return () => window.removeEventListener('mera:chat-closed', on);
+  }, [reload]);
 
   const unfollow = useCallback(
     async (id: string) => {

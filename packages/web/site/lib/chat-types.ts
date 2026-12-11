@@ -59,9 +59,15 @@ export interface ChatView {
   /** Key of why the last turn ended without an answer ('leg-cap', 'turn-failed', ...). */
   terminal: string | null;
   canRetry: boolean;
-  /** The composer waits until a card above is answered. */
+  /** The pod ended this chat for safety (its warning was issued): no more messages can be sent. */
   blocked: boolean;
   messages: ChatMessageView[];
+}
+
+/** POST /api/chat/send/: accepted is false when the pod refused the text (a turn was running); view is the chat as it is. */
+export interface ChatSent {
+  accepted: boolean;
+  view: ChatView;
 }
 
 /** POST /api/chat/older/ {before?}: earlier messages; cursor feeds the next call. */
@@ -82,4 +88,4 @@ export type ChatAct = { card: string } & (
 );
 
 /** Pod error codes a chat call can answer with. */
-export type ChatErrorCode = 'no_ai_service' | 'not_found' | 'bad_input' | 'unknown_card' | 'card_expired' | 'news_unavailable';
+export type ChatErrorCode = 'no_ai_service' | 'not_found' | 'bad_input' | 'unknown_card' | 'card_expired' | 'card_blocked' | 'news_unavailable';

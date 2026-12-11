@@ -38,9 +38,10 @@ function Panel() {
       d.showModal();
       d.focus();
     }
+    const before = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     return () => {
-      document.documentElement.style.overflow = '';
+      document.documentElement.style.overflow = before;
     };
   }, []);
 
@@ -50,12 +51,17 @@ function Panel() {
   }, [c]);
 
   // The composer starts with a draft (Following's box); a chip fills it; neither sends.
+  // Once per open request, and never over what the person already typed.
   const draft = draftFor(view?.openedOn ?? null);
+  const drafted = useRef(false);
   useEffect(() => {
-    if (draft) setText(draft);
-  }, [draft, view?.conversationId]);
+    if (!draft || drafted.current) return;
+    drafted.current = true;
+    setText((t) => t || draft);
+  }, [draft]);
 
-  const messages: ChatMessageView[] = [...chat.earlier, ...(view?.messages ?? [])];
+  const own = new Set((view?.messages ?? []).map((m) => m.id));
+  const messages: ChatMessageView[] = [...chat.earlier.filter((m) => !own.has(m.id)), ...(view?.messages ?? [])];
   const intro = introFor(view?.openedOn ?? null);
   const starters = startersFor(view?.openedOn ?? null);
   const about = view?.openedOn?.kind === 'article' ? view.openedOn.title : null;
@@ -66,7 +72,8 @@ function Panel() {
     const t = text.trim();
     if (!t || busy || blocked) return;
     setText('');
-    void chat.send(t).then((ok) => !ok && setText(t));
+    // Not taken (a turn was running, or the pod refused): the text comes back unless something new was typed.
+    void chat.send(t).then((ok) => !ok && setText((now) => now || t));
   };
 
   return (
@@ -128,7 +135,7 @@ function Panel() {
                 View previous messages
               </Button>
             )}
-            {intro && !chat.more && (
+            {intro && (messages.length === 0 || !chat.more) && (
               <Message from="assistant">
                 <MessageContent className="whitespace-pre-wrap">{intro}</MessageContent>
               </Message>
@@ -138,13 +145,13 @@ function Panel() {
                 {m.text && <MessageContent className="whitespace-pre-wrap">{m.text}</MessageContent>}
                 {m.failed && <p className="text-[12px] text-muted-foreground">Not sent</p>}
                 {m.stopped && <p className="text-[12px] text-muted-foreground">Stopped</p>}
-                {m.cards.length > 0 && <ChatCards cards={m.cards} onAct={chat.act} />}
+                {m.cards.length > 0 && <ChatCards cards={m.cards} onAct={chat.act} busy={busy} />}
               </Message>
             ))}
             {messages.length === 0 && starters.length > 0 && (
               <Suggestions>
                 {starters.map((s) => (
-                  <Suggestion key={s.label} suggestion={s.draft} onClick={setText}>
+                  <Suggestion key={s.label} suggestion={s.draft} onClick={setText} disabled={busy}>
                     {s.label}
                   </Suggestion>
                 ))}
@@ -171,7 +178,7 @@ function Panel() {
 
       <div className="px-3 pt-2 pb-3 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
         {chat.problem && view && <p role="alert" className="mb-2 text-[13px] text-muted-foreground">{chat.problem.message} {chat.problem.next}</p>}
-        {blocked && <p className="mb-2 text-[13px] text-muted-foreground">Answer the question above first.</p>}
+        {blocked && <p className="mb-2 text-[13px] text-muted-foreground">Mera can't continue this chat. Start a new chat.</p>}
         <PromptInput onSubmit={submit}>
           <PromptInputTextarea aria-label="Message Mera" placeholder="Message Mera" value={text} onChange={(e) => setText(e.target.value)} />
           <PromptInputFooter>

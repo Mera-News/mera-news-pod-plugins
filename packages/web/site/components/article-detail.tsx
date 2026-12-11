@@ -8,7 +8,7 @@ import { Headline } from '@/components/headline';
 import { Reason } from '@/components/lane';
 import { LevelChip, NoteBox, ReadOn, SourceRow, StoryImage } from '@/components/phone/ui';
 import { PublisherLink } from '@/components/publisher-link';
-import { ApiError, useApi, useConnection } from '@/components/session';
+import { ApiError, useApi, useConnection, usePost } from '@/components/session';
 import { PublisherLine } from '@/components/top-bar';
 import { buttonVariants } from '@/components/ui/button';
 import { closeDetail, detailGone, followText, knownStory, recheckDetail, useDetailId, type DetailStory } from '@/lib/detail';
@@ -203,10 +203,25 @@ const CHAT_CLOSED = 'mera:chat-closed';
 /** Follow this story opens Mera's chat on it, as the app's article page; Following once the chat saved it, opening the story. */
 function Follow({ story }: { story: DetailStory }) {
   const get = useApi();
+  const post = usePost();
   const c = useConnection();
   const ai = c.kind === 'ready' && !!c.status.ai;
   const text = followText(story);
   const [followId, setFollowId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  // Without an AI service there is no chat: follow straight away, as before the chat.
+  const followDirect = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setFollowId((await post<{ id: string }>('/api/followed/follow/', { text, fromArticleId: story.id })).id);
+    } catch (e) {
+      setError(asError(e, 'This story could not be followed.'));
+    }
+    setBusy(false);
+  };
 
   useEffect(() => {
     let live = true;
@@ -238,10 +253,15 @@ function Follow({ story }: { story: DetailStory }) {
           Following
         </Link>
       ) : (
-        <button type="button" onClick={() => openChat({ article: story.id, follow: true })} disabled={!ai} className={outline}>
+        <button type="button" onClick={() => (ai ? openChat({ article: story.id, follow: true }) : void followDirect())} disabled={busy} aria-busy={busy} className={outline}>
           <Plus aria-hidden />
-          Follow this story
+          {busy ? 'Following this story' : 'Follow this story'}
         </button>
+      )}
+      {error && (
+        <p role="alert" className="basis-full text-[13px] text-pretty">
+          <span className="font-medium">{error.message}</span> <span className="text-muted-foreground">{error.next}</span>
+        </p>
       )}
       {ai && (
         <button type="button" onClick={() => openChat({ article: story.id })} className={outline}>

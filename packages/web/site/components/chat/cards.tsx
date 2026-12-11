@@ -250,7 +250,7 @@ function CardItem({ card, busy, act }: { card: CardView; busy: boolean; act: (a:
   }
 }
 
-export function ChatCards({ cards, onAct }: { cards: CardView[]; onAct: (a: ChatAct) => void }) {
+export function ChatCards({ cards, onAct, busy = false }: { cards: CardView[]; onAct: (a: ChatAct) => Promise<boolean> | void; busy?: boolean }) {
   // A press marks that card object pending; a new view carries a new object, which clears it.
   const [pressed, setPressed] = useState<Record<string, CardView>>({});
   if (!cards.length) return null;
@@ -260,10 +260,13 @@ export function ChatCards({ cards, onAct }: { cards: CardView[]; onAct: (a: Chat
         <CardItem
           key={card.id}
           card={card}
-          busy={pressed[card.id] === card}
+          busy={busy || pressed[card.id] === card}
           act={(a) => {
             setPressed((p) => ({ ...p, [card.id]: card }));
-            onAct({ ...a, card: card.id } as ChatAct);
+            void Promise.resolve(onAct({ ...a, card: card.id } as ChatAct)).then((ok) => {
+              // Refused: the same card object stays, so let it be pressed again.
+              if (ok === false) setPressed(({ [card.id]: _gone, ...rest }) => rest);
+            });
           }}
         />
       ))}
