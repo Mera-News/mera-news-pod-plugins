@@ -6,10 +6,13 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 env:
   # The data server commit whose schema the fake data server in the tests serves.
   DATA_SERVER_REV: 7564123947c21b71653a1e2ce2b9b00dbbde8147
+  # The data server commit whose news store (local/) the install archives carry.
+  LOCAL_STORE_REV: c7bd8ebde2d348113c04f24eca08185938c31967
 
 jobs:
   test:
@@ -36,7 +39,116 @@ jobs:
           echo "MERA_DATA_SERVER_SCHEMA=$RUNNER_TEMP/data-server-schema.gql" >> "$GITHUB_ENV"
       - run: npm run typecheck
       - run: npm run build
+      # The bundle the archives, the Windows tests and the release are made from: one build, before
+      # the tests, so a manual archive run can go ahead of a failing test.
+      - if: matrix.node == '24.x'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-dist
+          path: packages/bundle/dist
+          if-no-files-found: error
       - run: npm test
+
+  # The bundle and keep-running tests on Windows, with the bundle built on Linux (its build zips the
+  # extension with zip, which Windows lacks). Each file runs alone, so a file that hangs is named.
+  windows:
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Fetch the data server schema at the pinned commit
+        run: |
+          out="$RUNNER_TEMP/data-server"
+          git init -q "$out"
+          git -C "$out" fetch -q --depth 1 https://github.com/Mera-News/mera-news-data-server "$DATA_SERVER_REV"
+          git -C "$out" show FETCH_HEAD:apps/mera-server-news-api/src/schema.gql > "$RUNNER_TEMP/data-server-schema.gql"
+          echo "MERA_DATA_SERVER_SCHEMA=$RUNNER_TEMP/data-server-schema.gql" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-dist
+          path: packages/bundle/dist
+      - name: Bundle and keep-running tests
+        run: |
+          status=0
+          for f in packages/bundle/test/*.test.ts packages/web/test/keep-running.test.ts; do
+            echo "::group::$f"
+            timeout 600 npx tsx --test "$f" || { status=1; echo "::error::$f failed"; }
+            echo "::endgroup::"
+          done
+          exit $status
+
+  # One install archive per computer (packages/bundle/scripts/archive.mjs), each built on its own
+  # platform because the news store's native modules come from npm there, then installed and run
+  # by its smoke test. Runs for main, v* tags and by hand (by hand even when a test failed).
+  archive:
+    needs: test
+    if: >-
+      ${{ !cancelled() &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') &&
+      (needs.test.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, platform: darwin-arm64 }
+          - { os: macos-15-intel, platform: darwin-x64 }
+          - { os: ubuntu-24.04, platform: linux-x64 }
+          - { os: windows-latest, platform: win-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the news store at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: Mera-News/mera-news-data-server
+          ref: ${{ env.LOCAL_STORE_REV }}
+          path: data-server
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+      # For the smoke test's fake data server (mera-news-pod/testing).
+      - name: Install
+        run: npm ci
+      - name: Fetch the data server schema at the pinned commit
+        run: |
+          out="$RUNNER_TEMP/data-server"
+          git init -q "$out"
+          git -C "$out" fetch -q --depth 1 https://github.com/Mera-News/mera-news-data-server "$DATA_SERVER_REV"
+          git -C "$out" show FETCH_HEAD:apps/mera-server-news-api/src/schema.gql > "$RUNNER_TEMP/data-server-schema.gql"
+          echo "MERA_DATA_SERVER_SCHEMA=$RUNNER_TEMP/data-server-schema.gql" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-dist
+          path: packages/bundle/dist
+      - name: Pack the archive
+        run: node packages/bundle/scripts/archive.mjs --platform ${{ matrix.platform }} --store data-server
+      - name: Install, start, update, roll back and stop it
+        run: node packages/bundle/scripts/archive.mjs smoke --platform ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.platform }}
+          path: packages/bundle/dist/mera-news-*-${{ matrix.platform }}.*
+          if-no-files-found: error
+          compression-level: 0
 
   licenses:
     runs-on: ubuntu-latest
@@ -51,16 +163,18 @@ jobs:
       - name: Install
         run: npm ci
       # Each plugin's own runtime dependencies. The pod is a development dependency here: it runs
-      # the plugins and is checked in its own repository.
+      # the plugins and is checked in its own repository. The news store the install archives carry
+      # (with libvips, LGPL-3.0, through sharp) is checked by the store's own check-licenses.mjs.
       - name: Production dependency licenses
         run: >
           npx --yes license-checker-rseidelsohn@4.4.2 --production --excludePrivatePackages
           --onlyAllow "MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;Zlib;(MIT AND Zlib);CC0-1.0;BlueOak-1.0.0"
 
-  # A tag such as v0.1.0 publishes a release with the desktop extension (.mcpb) built from that commit.
+  # A tag such as v0.1.0 publishes a release: the desktop extension (.mcpb), the four install
+  # archives, install.sh and install.ps1 with the version stamped in, and SHA256SUMS over them all.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: [test, archive]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,13 +182,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 24.x
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Release with the extension
+          pattern: archive-*
+          merge-multiple: true
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-dist
+          path: bundle-dist
+      - name: Stamp the install scripts and write SHA256SUMS
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [ "$(node -p "require('./packages/bundle/manifest.json').version")" = "$v" ] || { echo "The tag $GITHUB_REF_NAME does not match packages/bundle/manifest.json."; exit 1; }
+          [ "$(ls release/mera-news-$v-* | wc -l)" -eq 4 ] || { echo 'An install archive is missing.'; exit 1; }
+          cp bundle-dist/mera-news.mcpb release/
+          for f in install.sh install.ps1; do
+            sed "s/__MERA_NEWS_VERSION__/$v/" "packages/bundle/install/$f" > "release/$f"
+            grep -q "'$v'" "release/$f"
+          done
+          cd release && sha256sum mera-news.mcpb mera-news-$v-* install.sh install.ps1 > SHA256SUMS && cat SHA256SUMS
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" packages/bundle/dist/mera-news.mcpb --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --latest
