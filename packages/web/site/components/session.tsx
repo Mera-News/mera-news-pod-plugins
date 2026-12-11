@@ -128,6 +128,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const onHash = () => /^#c=/.test(location.hash) && void refresh();
     // Signing out in one tab removes the session from storage; the others follow.
     const onStorage = (e: StorageEvent) => e.key === KEY && void refresh();
+    // A fact saved or removed in Mera's chat changes the counts every page reads.
+    const onProfile = () => void refresh();
+    window.addEventListener('mera:profile-changed', onProfile);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('hashchange', onHash);
     window.addEventListener('storage', onStorage);
@@ -135,6 +138,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('mera:profile-changed', onProfile);
     };
   }, [refresh]);
 

@@ -40,6 +40,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** No line, not even a heartbeat (every 15 s), for this long: the stream is dead. */
 const SILENT_MS = 40_000;
 
+/** Cards that changed the profile: a saved fact, a removal or an update. */
+const profileChanges = (v: ChatView) =>
+  v.messages.flatMap((m) => m.cards).flatMap((c) =>
+    c.kind === 'factChange' || (c.kind === 'facts' && c.status === 'saved') || (c.kind === 'delete' && c.status === 'removed') || (c.kind === 'follow' && c.status === 'addedToProfile') ? [c.id] : [],
+  );
 const doneFollows = (v: ChatView) => v.messages.flatMap((m) => m.cards).flatMap((c) => (c.kind === 'follow' && (c.status === 'followed' || c.status === 'addedToProfile') ? [c.id] : []));
 
 export interface ChatState {
@@ -75,6 +80,7 @@ export function useChat(open: ChatOpen | null): ChatState {
   const [more, setMore] = useState(true);
   const cursor = useRef<string | null>(null);
   const done = useRef<Set<string> | null>(null);
+  const changes = useRef<Set<string> | null>(null);
   const loadingOlder = useRef(false);
 
   const take = useCallback((v: ChatView) => {
@@ -82,6 +88,10 @@ export function useChat(open: ChatOpen | null): ChatState {
     // A follow card that just turned done: the article's Following state is stale.
     if (done.current && now.some((id) => !done.current!.has(id))) window.dispatchEvent(new Event('mera:chat-closed'));
     done.current = new Set(now);
+    const changed = profileChanges(v);
+    // A fact saved or removed in chat: the Feed's lanes and the profile are stale.
+    if (changes.current && changed.some((id) => !changes.current!.has(id))) window.dispatchEvent(new Event('mera:profile-changed'));
+    changes.current = new Set(changed);
     setView(v);
   }, []);
 

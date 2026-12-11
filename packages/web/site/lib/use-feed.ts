@@ -134,6 +134,13 @@ export function useFeed(q: string) {
     if (factCount > 0) void loadFacts();
   }, [factCount, loadFacts]);
 
+  // A fact saved or removed in Mera's chat: read the facts again, so its lane starts (or goes) at once.
+  useEffect(() => {
+    const reload = () => void loadFacts();
+    window.addEventListener('mera:profile-changed', reload);
+    return () => window.removeEventListener('mera:profile-changed', reload);
+  }, [loadFacts]);
+
   // Every lane starts at once; each shows its stories the moment its own first page arrives. A fact
   // added later starts its own lane and leaves the others as they are.
   const started = useRef(new Set<string>());

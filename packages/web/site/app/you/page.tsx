@@ -31,6 +31,12 @@ function You({ initial }: { initial: Status }) {
     }
   }, [get]);
   useEffect(() => void load(), [load]);
+  // A fact saved or removed in Mera's chat shows here at once.
+  useEffect(() => {
+    const reload = () => void load();
+    window.addEventListener('mera:profile-changed', reload);
+    return () => window.removeEventListener('mera:profile-changed', reload);
+  }, [load]);
 
   // Topics take a minute or two to make: look again until none is still being made.
   const making = !!status.ai && !!profile?.facts.some((f) => f.topicsStatus === 'pending');
