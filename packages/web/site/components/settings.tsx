@@ -3,6 +3,7 @@
 import { Switch } from '@base-ui/react/switch';
 import { Check, ChevronDown, Copy, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { AiTeach } from '@/components/ai-teach';
 import { Pills } from '@/components/phone/ui';
 import { ApiError, useApi, usePost, type Status } from '@/components/session';
 import { Button } from '@/components/ui/button';
@@ -234,7 +235,7 @@ export function DigestSection() {
   );
 }
 
-interface Provider {
+export interface Provider {
   id: string;
   name: string;
   /** Null for a service the person names by address. */
@@ -242,6 +243,11 @@ interface Provider {
   chatModel: string | null;
   relevanceModel: string | null;
   listsModels: boolean;
+  keyUrl?: string | null;
+  termsUrl?: string | null;
+  pricingUrl?: string | null;
+  setupUrl?: string | null;
+  local?: boolean | null;
 }
 
 const hostOf = (u: string) => {
@@ -286,6 +292,7 @@ export function AiServiceSection({ status, onSaved, ready = true }: { status: St
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [jump, setJump] = useState(0);
+  const [teach, setTeach] = useState(false);
   const section = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -352,12 +359,22 @@ export function AiServiceSection({ status, onSaved, ready = true }: { status: St
           Saved and working.
         </p>
       )}
-      {open ? (
+      {teach ? (
+        <AiTeach
+          onDone={() => (setTeach(false), done())}
+          onSkip={() => setTeach(false)}
+        />
+      ) : open ? (
         <AiForm ai={ai} focus={jump > 0} onDone={done} onCancel={() => setOpen(false)} />
       ) : (
-        <Button ref={toggle} variant="outline" className="self-start" onClick={() => (setOpen(true), setSaved(false))}>
-          {ai ? 'Change' : 'Add an AI service'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button ref={toggle} variant="outline" onClick={() => (setOpen(true), setSaved(false))}>
+            {ai ? 'Change' : 'Add an AI service'}
+          </Button>
+          <Button variant="ghost" onClick={() => (setTeach(true), setSaved(false))}>
+            Set up an AI step by step
+          </Button>
+        </div>
       )}
     </Section>
   );
@@ -365,7 +382,29 @@ export function AiServiceSection({ status, onSaved, ready = true }: { status: St
 
 const FIELD = 'h-9 max-md:h-11';
 
-function AiForm({ ai, focus, onDone, onCancel }: { ai: Status['ai']; focus: boolean; onDone: () => void; onCancel: () => void }) {
+export function ProviderLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
+      {children}
+    </a>
+  );
+}
+
+export function AiForm({
+  ai,
+  focus,
+  onDone,
+  onCancel,
+  only,
+  submitLabel = 'Save AI service',
+}: {
+  ai: Status['ai'];
+  focus: boolean;
+  onDone: () => void;
+  onCancel: () => void;
+  only?: (p: Provider) => boolean;
+  submitLabel?: string;
+}) {
   const get = useApi();
   const post = usePost();
   const [providers, setProviders] = useState<Provider[] | null>(null);
@@ -407,7 +446,8 @@ function AiForm({ ai, focus, onDone, onCancel }: { ai: Status['ai']; focus: bool
 
   useEffect(() => {
     get<{ providers: Provider[] }>('/api/ai/providers/').then(
-      ({ providers: list }) => {
+      ({ providers: all }) => {
+        const list = only ? all.filter(only) : all;
         setProviders(list);
         if (!ai) return;
         // The saved service opens as it is: its provider by address, or Other.
@@ -539,6 +579,13 @@ function AiForm({ ai, focus, onDone, onCancel }: { ai: Status['ai']; focus: bool
 
       {provider && (
         <>
+          {(provider.keyUrl || provider.termsUrl || provider.pricingUrl) && (
+            <p className="-mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[13px] max-md:text-[14px]">
+              {provider.keyUrl && <ProviderLink href={provider.keyUrl}>Where do I find my key?</ProviderLink>}
+              {provider.termsUrl && <ProviderLink href={provider.termsUrl}>Terms</ProviderLink>}
+              {provider.pricingUrl && <ProviderLink href={provider.pricingUrl}>Pricing</ProviderLink>}
+            </p>
+          )}
           {provider.baseUrl ? (
             <p className="-mt-2 text-[12px] break-all text-muted-foreground max-md:text-[14px]">At {provider.baseUrl}</p>
           ) : (
@@ -612,7 +659,7 @@ function AiForm({ ai, focus, onDone, onCancel }: { ai: Status['ai']; focus: bool
       <Problem error={error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={!!busy || unchanged || (!reasonsOnly && (!provider || !hostOf(baseUrl) || !chat.trim()))}>
-          {busy ?? 'Save AI service'}
+          {busy ?? submitLabel}
         </Button>
         <Button type="button" variant="ghost" disabled={!!busy} onClick={onCancel}>
           Cancel
