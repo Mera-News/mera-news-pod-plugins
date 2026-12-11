@@ -93,13 +93,14 @@ test('turning it on writes the LaunchAgent for this home and these server files,
   assert.match(text, /<key>Label<\/key><string>news\.mera\.pod<\/string>/);
   assert.ok(text.includes(`<string>${NODE}</string>\n    <string>${serverFile}</string>\n    <string>serve</string>`));
   assert.ok(text.includes(`<key>MERA_POD_HOME</key><string>${home.replace('&', '&amp;')}</string>`));
-  assert.equal(text.match(new RegExp(`<string>${path.join(home, 'logs', 'pod.log').replace('&', '&amp;')}</string>`, 'g'))?.length, 2);
+  assert.equal(text.split(`<string>${path.join(home, 'logs', 'pod.log').replace('&', '&amp;')}</string>`).length - 1, 2);
   assert.match(text, /<key>KeepAlive<\/key><dict><key>SuccessfulExit<\/key><false\/><\/dict>/);
   assert.ok(!text.includes(KEY), 'no secret in the LaunchAgent');
   if (process.platform === 'darwin') execFileSync('plutil', ['-lint', file], { stdio: 'pipe' });
   assert.ok(fs.statSync(path.join(home, 'logs')).isDirectory());
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'secrets.json'), 'utf8')), { dataApiKey: KEY });
-  assert.equal(fs.statSync(path.join(home, 'secrets.json')).mode & 0o777, 0o600);
+  // Windows has no POSIX file modes.
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(home, 'secrets.json')).mode & 0o777, 0o600);
   assert.deepEqual(calls, [
     { args: ['bootout', 'gui/501/news.mera.pod'], later: false },
     { args: ['bootstrap', 'gui/501', file], later: false },
@@ -227,7 +228,7 @@ test('at an app\'s start, a key the data server refuses is replaced by the app\'
   const { k, calls, keyAtCall, asked, secrets, stored } = agentWithStoredKey({ stored: false, app: true });
   await k.refresh();
   assert.deepEqual(stored(), { dataApiKey: KEY, aiApiKey: 'ai' });
-  assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
   assert.deepEqual(calls, [{ args: ['kickstart', '-k', 'gui/501/news.mera.pod'], later: false }]);
   assert.deepEqual(keyAtCall, [KEY], 'the key is saved before the agent starts again, since it reads the file at its start');
   assert.deepEqual(asked, [OLD_KEY, KEY]);
@@ -345,7 +346,7 @@ test('a restart that fails leaves the old key in place, so the next app start tr
   const { k, calls, secrets, stored } = agentWithStoredKey({ stored: false, app: true }, { failKickstart: { times: 1 } });
   await k.refresh();
   assert.deepEqual(stored(), { dataApiKey: OLD_KEY, aiApiKey: 'ai' });
-  assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
   await k.refresh();
   assert.deepEqual(stored(), { dataApiKey: KEY, aiApiKey: 'ai' });
   assert.deepEqual(calls.map((c) => c.args[0]), ['kickstart', 'kickstart']);
@@ -535,7 +536,9 @@ test('without the launcher, an app start leaves a launcher agent alone, and the 
 const LINUX_APP = '/home/a b/.mera-news & 100% $HOME';
 
 test('installed on Linux: turning it on writes the user unit and enables it without starting it', async () => {
-  const { k, sys, calls, home, deps } = setup({ platform: 'linux', installed: () => true, appHome: LINUX_APP });
+  // A POSIX home, as on Linux, whatever machine runs the test: a Windows path's backslashes would be escaped.
+  const home = '/home/a b/.mera-news-pod';
+  const { k, sys, calls, deps } = setup({ platform: 'linux', installed: () => true, appHome: LINUX_APP, home });
   const unit = path.join(deps.unitDir, 'mera-news.service');
   const off = await k.state();
   assert.deepEqual([off.available, off.on], ['yes', false]);

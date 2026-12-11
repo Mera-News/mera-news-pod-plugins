@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, before, describe, it } from 'node:test';
+import { acquireLock } from 'mera-news-pod/embed';
 import { defaultSchemaPath, startFakeDataServer, startFakeModel, type FakeDataServer } from 'mera-news-pod/testing';
 
 const pkg = path.resolve(__dirname, '..');
@@ -333,7 +334,11 @@ describe('the bundle, run as an AI app runs it', () => {
     assert.ok(tookOver, `serve did not take over: ${err}`);
     assert.ok(tools.includes('search_news'), bridged);
     assert.match(bridged, /already running for this home/);
-    assert.equal(code, 0, err);
+    // On Windows kill is a hard kill (code null, no handler runs): the lock must still be free.
+    if (process.platform === 'win32') {
+      assert.equal(code, null, err);
+      acquireLock(path.join(home, 'data', 'pod.lock.db')).release();
+    } else assert.equal(code, 0, err);
     assert.equal(out, '', 'serve mode writes nothing to stdout');
   });
 
@@ -389,7 +394,11 @@ describe('the bundle, run as an AI app runs it', () => {
     assert.equal(serveProbes, 1, `one probe after the takeover: ${err}`);
     assert.ok(reached, `no model call reached the AI service set while serve waited: ${JSON.stringify(added)}\n${bridged}\n${err}`);
     assert.doesNotMatch(err, /blocked request/);
-    assert.equal(code, 0, err);
+    // On Windows kill is a hard kill (code null, no handler runs): the lock must still be free.
+    if (process.platform === 'win32') {
+      assert.equal(code, null, err);
+      acquireLock(path.join(home, 'data', 'pod.lock.db')).release();
+    } else assert.equal(code, 0, err);
   });
 
   it('the plugin folder carries this build', () => {
