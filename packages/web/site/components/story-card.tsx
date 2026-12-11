@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Headline } from '@/components/headline';
 import { StoryImage } from '@/components/phone/ui';
+import { PublisherLink } from '@/components/publisher-link';
 import { useApi } from '@/components/session';
 import { detailLink } from '@/lib/detail';
 import { age, languageLabel, plural, type Report, type Story } from '@/lib/news';
@@ -16,7 +17,7 @@ export function Meta({ report, className }: { report: Report; className?: string
   const parts = [age(report.publishedAt), languageLabel(report.language)].filter(Boolean);
   return (
     <p className={className ?? 'truncate text-[12px] text-muted-foreground max-md:text-[13px]'}>
-      <span className="font-medium text-foreground/80">{report.publisher || 'Unknown publisher'}</span>
+      <PublisherLink name={report.publisher} className="font-medium text-foreground/80" />
       {parts.map((p) => ` · ${p}`)}
     </p>
   );

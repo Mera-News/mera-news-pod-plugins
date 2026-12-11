@@ -4,6 +4,7 @@ import { Check, Clock, ExternalLink, Newspaper, Share } from 'lucide-react';
 import { useState, type ComponentType, type HTMLAttributes, type ReactNode } from 'react';
 import { LEVEL_LABEL, type Level } from '@/lib/feed';
 import { Headline, type Opens } from '@/components/headline';
+import { PublisherLink } from '@/components/publisher-link';
 import { age, languageName, type Report, type Story } from '@/lib/news';
 import { cn } from '@/lib/utils';
 
@@ -145,7 +146,7 @@ export function SourceRow({ report }: { report: Report }) {
     <div className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
       <span className="inline-flex min-w-0 items-center gap-1.5">
         <Newspaper aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate">{report.publisher || 'Unknown publisher'}</span>
+        <PublisherLink name={report.publisher} className="truncate" />
       </span>
       <span className="shrink-0 tabular-nums">{right}</span>
     </div>
@@ -166,7 +167,9 @@ export function StoryRow({ story, children, footer, opens }: { story: Story; chi
       <div className="flex gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <Headline report={story} size="phone-row" opens={opens} />
-          <p className="truncate text-[13px] text-muted-foreground">{story.publisher || 'Unknown publisher'}</p>
+          <p className="truncate text-[13px] text-muted-foreground">
+            <PublisherLink name={story.publisher} />
+          </p>
         </div>
         <StoryImage src={story.image} className="size-[92px] shrink-0 rounded-[14px]" />
       </div>

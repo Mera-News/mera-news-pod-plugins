@@ -3,9 +3,11 @@
 import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { AiLine, Browse } from '@/components/browse';
 import { Lane, LaneError, LaneSkeleton, type Show } from '@/components/lane';
 import { PhoneFeed } from '@/components/phone/feed';
 import { SearchField } from '@/components/search-field';
+import { useConnection } from '@/components/session';
 import { Empty, PublisherLine, TopBar } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -26,6 +28,20 @@ function DesktopFeed() {
   const [q, setQ] = useState('');
   const { ready, facts, ai, lanes: laneList, factsError, retryFacts, summary, partial, stories, load, more } = useFeed(q);
   const lanes = useRef<HTMLDivElement>(null);
+  const c = useConnection();
+  const bare = c.kind === 'ready' && !c.status.ai && c.status.counts.topics === 0;
+
+  if (ready && bare) {
+    return (
+      <div className="flex h-dvh min-h-0 flex-col">
+        <TopBar>
+          <h1 className="text-[17px] font-semibold tracking-[-0.01em]">Your news</h1>
+        </TopBar>
+        <Browse />
+        <PublisherLine className="mt-0 pt-4 pb-4" />
+      </div>
+    );
+  }
 
   const filter = useCallback((list: FeedStory[]) => (q ? list.filter((s) => matches(s, q)) : list), [q]);
   const shown = useMemo(() => filter(stories), [filter, stories]);
@@ -97,6 +113,12 @@ function DesktopFeed() {
           </label>
         )}
       </TopBar>
+
+      {!ai && (
+        <div className="flex-none px-7 pt-5">
+          <AiLine />
+        </div>
+      )}
 
       {summary && summary.articles > 0 && (
         <div className="flex flex-none flex-col gap-1.5 px-7 pt-5">

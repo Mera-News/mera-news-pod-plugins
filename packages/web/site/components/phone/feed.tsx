@@ -3,8 +3,10 @@
 import { ChevronDown, ChevronRight, EyeOff, Newspaper, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AiLine, Browse } from '@/components/browse';
 import { Headline } from '@/components/headline';
 import { LevelChip, NoteBox, Panel, PhoneHeader, Pills, ReadOn, ShareButton, SourceRow, StoryImage, StoryRow } from '@/components/phone/ui';
+import { useConnection } from '@/components/session';
 import { Empty, PublisherLine } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
 import { detailLink, fromFeed } from '@/lib/detail';
@@ -222,6 +224,8 @@ function LeftOutSection({ lane, names, more, retry }: { lane: Lane; names: Map<s
 export function PhoneFeed() {
   const [view, setView] = useState<View>('feed');
   const { ready, facts, ai, lanes, factsError, retryFacts, summary, partial, stories, load, more } = useFeed('');
+  const c = useConnection();
+  const bare = c.kind === 'ready' && !c.status.ai && c.status.counts.topics === 0;
   const go = (v: View) => {
     setView(v);
     window.scrollTo({ top: 0 });
@@ -241,6 +245,16 @@ export function PhoneFeed() {
       />
     </PhoneHeader>
   );
+
+  if (ready && bare) {
+    return (
+      <>
+        {header}
+        <Browse />
+        <PublisherLine className="px-5" />
+      </>
+    );
+  }
 
   if (ready && facts === 0) {
     return (
@@ -267,6 +281,11 @@ export function PhoneFeed() {
     <>
       {header}
       <div className="flex flex-col gap-3 px-4 pt-3">
+        {!ai && (
+          <div className="px-1">
+            <AiLine />
+          </div>
+        )}
         {factsError && (
           <Panel role="alert" className="flex flex-col items-start gap-3 p-4">
             <p>

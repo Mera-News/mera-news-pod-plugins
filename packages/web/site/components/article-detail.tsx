@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Headline } from '@/components/headline';
 import { Reason } from '@/components/lane';
 import { LevelChip, NoteBox, ReadOn, SourceRow, StoryImage } from '@/components/phone/ui';
+import { PublisherLink } from '@/components/publisher-link';
 import { ApiError, useApi, usePost } from '@/components/session';
 import { PublisherLine } from '@/components/top-bar';
 import { buttonVariants } from '@/components/ui/button';
@@ -346,7 +347,7 @@ function Where({ report, className }: { report: Report; className: string }) {
   const parts = [age(report.publishedAt), languageName(report.language)].filter(Boolean);
   return (
     <p className={cn('truncate text-muted-foreground tabular-nums', className)}>
-      <span className="font-medium text-foreground/80">{report.publisher || 'Unknown publisher'}</span>
+      <PublisherLink name={report.publisher} className="font-medium text-foreground/80" />
       {parts.map((p) => ` · ${p}`)}
     </p>
   );

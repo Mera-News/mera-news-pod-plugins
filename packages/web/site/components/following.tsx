@@ -8,6 +8,7 @@ import { ApiError } from '@/components/session';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { byDay, clock, FOLLOW_MAX, storyHref, updated, useTimeline, type Entry, type FollowedStory } from '@/lib/followed';
+import { PublisherLink } from '@/components/publisher-link';
 import { languageLabel, plural } from '@/lib/news';
 import { cn } from '@/lib/utils';
 
@@ -202,7 +203,7 @@ export function EntryMeta({ e, className }: { e: Entry; className?: string }) {
   const parts = [clock(e.publishedAt), languageLabel(e.language)].filter(Boolean);
   return (
     <p className={cn('text-[12px] text-muted-foreground tabular-nums max-md:text-[13px]', className)}>
-      <span className="font-medium text-foreground/80">{e.publisher || 'Unknown publisher'}</span>
+      <PublisherLink name={e.publisher} className="font-medium text-foreground/80" />
       {parts.map((p) => ` · ${p}`)}
       {e.copies > 0 && ` · ${plural(e.copies, 'more report')}`}
     </p>
