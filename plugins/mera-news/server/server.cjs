@@ -1516,7 +1516,7 @@ Article Country: ${a}`:"",c=(0,Ia.asUntrusted)(e.publication??"",120),u=c.length
 Publication: ${c}`:"",l=(e.relatedFacts??[]).map(f=>(0,Ia.asUntrusted)(f,Ije)).filter(f=>f.length>0).join("; ")||"none",d=`News Title: ${(0,Ia.asUntrusted)(e.title,n)}
 News Description: ${(0,Ia.asUntrusted)(e.description,n)}${s}${u}
 Related User Fact: ${l}`;return`===== Article ${t} =====
-${(0,Ia.fenceArticleBlock)(r,d)}`}i(Cje,"buildFencedArticleBlock");function SQt(e){let{userContext:t,articles:r,v3:n}=e,a=e.nonce??(0,Ia.newPromptNonce)(),{articleTextMaxLength:o}=(0,tA.resolvePromptVariant)(e.promptVariant),s=r.map((u,l)=>Cje(u,l,a,o)),c=n?`Return a JSON array of ${r.length} objects ({"i","rel","impact"}), one per article, in order.`:`Return a JSON array of ${r.length} numbers (one per article, in order).`;return`User Context: ${t}
+${(0,Ia.fenceArticleBlock)(r,d)}`}i(Cje,"buildFencedArticleBlock");function SQt(e){let{userContext:t,articles:r,v3:n}=e,a=e.nonce??(0,Ia.newPromptNonce)(),{articleTextMaxLength:o}=(0,tA.resolvePromptVariant)(e.promptVariant),s=r.map((u,l)=>Cje(u,l,a,o)),c=n?`Return a JSON array of ${r.length} objects ({"i","rel","impact"}), one per article, in order.`:`Return a JSON array of ${r.length} objects ({"k","s"}), one per article, in order.`;return`User Context: ${t}
 
 ${s.join(`
 
