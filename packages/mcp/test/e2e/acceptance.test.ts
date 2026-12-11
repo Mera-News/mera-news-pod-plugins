@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { defaultSchemaPath, recordedOrigins, startFakeDataServer, startFakeModel, type FakeDataServer, type FakeModel } from 'mera-news-pod/testing';
+import { defaultResponder, defaultSchemaPath, recordedOrigins, startFakeDataServer, startFakeModel, type ChatRequestBody, type FakeDataServer, type FakeModel } from 'mera-news-pod/testing';
 
 const INTERVAL_SECONDS = 2;
 const MARKER = 'Explain in one short sentence why this story matters to this person.';
@@ -38,6 +38,15 @@ const topics = {
 // a9 and a10 come only as top headlines, whose reasons use the headline reason prompt.
 const headlines = ['a9', 'a10'];
 const headlineTitles = new Set(articles.filter((a) => headlines.includes(a._id)).map((a) => a.title));
+// The fake's scores are hashes of the prompt text, so any client prompt edit can drop both headlines
+// under the reason gate. Rate the headlines 0.9 so a headline reason request is always made.
+function responder(body: ChatRequestBody): string {
+  const reply = defaultResponder(body);
+  const user = [...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+  if (!user.includes('===== Article ')) return reply;
+  const blockTitles = [...user.matchAll(/<<ARTICLE ([a-f0-9]{12})>>[\s\S]*?News Title: (.*)[\s\S]*?<<\/ARTICLE \1>>/g)].map((m) => m[2].trim());
+  return JSON.stringify((JSON.parse(reply) as number[]).map((score, i) => (headlineTitles.has(blockTitles[i]) ? 0.9 : score)));
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const estimate = (text: string) => Math.ceil(text.length / 4);
@@ -91,7 +100,7 @@ describe('the pod with the mcp plugin, driven by an MCP client', () => {
 
   before(async () => {
     data = await startFakeDataServer({ schemaPath: defaultSchemaPath(), articles, topics, headlines });
-    model = await startFakeModel();
+    model = await startFakeModel({ responder });
     home = mkdtempSync(path.join(os.tmpdir(), 'pod-acceptance-'));
     const port = await freePort();
     writeFileSync(

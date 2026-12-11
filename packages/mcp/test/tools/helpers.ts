@@ -81,6 +81,9 @@ export function fakeServices(over: { [K in keyof PodServices]?: Partial<PodServi
     commands: { run: async () => ({ results: [], snapshot: { schemaVersion: 0, registry: 0, tables: {} } }) },
     display: { snapshot: async () => ({ schemaVersion: 0, registry: 0, tables: {} }), versions: () => ({ schemaVersion: 0, registry: 0 }) },
     events: { on: () => () => {} },
+    // the mcp tools never call these; a test that needs one passes it through `over`
+    onboarding: {} as never,
+    newsSource: {} as never,
   };
   for (const [k, v] of Object.entries(over)) Object.assign(base[k as keyof PodServices], v);
   return base;

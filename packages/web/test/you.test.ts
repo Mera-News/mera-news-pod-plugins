@@ -211,7 +211,7 @@ test('the providers come from the pod with only the fields the page uses', async
       ...AI,
       providers: () => [
         { id: 'one', name: 'One', baseUrl: 'https://one.example/v1', chatModel: 'big', relevanceModel: 'small', listsModels: true, extra: 'x' } as never,
-        { id: 'other', name: 'Other', baseUrl: null, listsModels: false },
+        { id: 'other', name: 'Other', baseUrl: null, listsModels: false } as never,
       ],
     },
   });
