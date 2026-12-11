@@ -5,16 +5,16 @@ import { cn } from '@/lib/utils';
 
 const HOVER = 'group underline-offset-[3px] decoration-primary/70 hover:underline';
 
-// Desktop sizes underline on hover; the phone's are the app's, with the original at 14px.
+// Desktop sizes underline on hover; the phone's are the app's.
 const SIZE = {
-  card: { as: 'h3', link: cn(HOVER, 'text-[14px] leading-snug font-semibold tracking-[-0.01em]'), original: 'text-[12.5px]' },
-  row: { as: 'p', link: cn(HOVER, 'text-[13px] leading-snug max-md:text-[15px]'), original: 'text-[12.5px]' },
-  'phone-card': { as: 'h2', link: 'text-[20px] leading-[1.3] font-bold tracking-[-0.015em]', original: 'text-[14px]' },
-  'phone-row': { as: 'h3', link: 'text-[17px] leading-snug font-semibold tracking-[-0.01em]', original: 'text-[14px]' },
+  card: { as: 'h3', link: cn(HOVER, 'text-[14px] leading-snug font-semibold tracking-[-0.01em]') },
+  row: { as: 'p', link: cn(HOVER, 'text-[13px] leading-snug max-md:text-[15px]') },
+  'phone-card': { as: 'h2', link: 'text-[20px] leading-[1.3] font-bold tracking-[-0.015em]' },
+  'phone-row': { as: 'h3', link: 'text-[17px] leading-snug font-semibold tracking-[-0.01em]' },
   // The article detail's hero: the page's own heading size, the phone card's a step up.
-  detail: { as: 'h2', link: cn(HOVER, 'text-[24px] leading-[1.22] font-bold tracking-[-0.02em] max-md:text-[22px] max-md:leading-[1.27]'), original: 'text-[15px]' },
+  detail: { as: 'h2', link: cn(HOVER, 'text-[24px] leading-[1.22] font-bold tracking-[-0.02em] max-md:text-[22px] max-md:leading-[1.27]') },
   // A World story's lead and its other reports.
-  lead: { as: 'h3', link: cn(HOVER, 'text-[20px] leading-[1.25] font-bold tracking-[-0.02em] max-md:text-[20px]'), original: 'text-[13px] max-md:text-[14px]' },
+  lead: { as: 'h3', link: cn(HOVER, 'text-[20px] leading-[1.25] font-bold tracking-[-0.02em] max-md:text-[20px]') },
 } as const;
 
 /** A headline that opens Mera's article detail in this site instead of the publisher's page. */
@@ -50,8 +50,8 @@ function Link({ href, lang, className, children, opens, preview, onPreviewPress 
 
 /**
  * Every headline on the site: in English as a link to the publisher (or, on a card, to Mera's
- * article detail), a translated mark when the English one is a translation, and the
- * original-language headline under it.
+ * article detail), and a translated mark when the English one is a translation. The original
+ * language shows in the card's meta line, not as a second headline.
  */
 export function Headline({
   report,
@@ -73,7 +73,7 @@ export function Headline({
   preview?: boolean;
   onPreviewPress?: () => void;
 }) {
-  const { as: As, link: style, original } = SIZE[size];
+  const { as: As, link: style } = SIZE[size];
   const lang = report.language === 'und' ? undefined : report.language;
   const translated = Boolean(report.titleEn) && report.titleEn !== report.title;
   const name = languageName(report.language);
@@ -117,11 +117,6 @@ export function Headline({
           </a>
         )}
       </As>
-      {translated && (
-        <p lang={lang} className={cn('line-clamp-2 leading-snug text-muted-foreground', original)}>
-          {report.title}
-        </p>
-      )}
     </>
   );
 }
