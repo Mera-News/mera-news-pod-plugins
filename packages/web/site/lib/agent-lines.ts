@@ -9,9 +9,12 @@ export interface AgentLine {
   hint?: string;
 }
 
-/** One argument as a single word: no expansion happens inside either shell's single quotes. */
+/**
+ * One argument as a single word: no expansion happens inside either shell's single quotes.
+ * PowerShell also ends a single-quoted word at the typographic quotes U+2018 to U+201B, so each is doubled too.
+ */
 export function quote(s: string, shell: Shell): string {
-  return shell === 'powershell' ? `'${s.replaceAll("'", "''")}'` : `'${s.replaceAll("'", "'\\''")}'`;
+  return shell === 'powershell' ? `'${s.replace(/['‘’‚‛]/g, '$&$&')}'` : `'${s.replaceAll("'", "'\\''")}'`;
 }
 
 /** `command` is null when Mera News was not installed with its one command; only the lines that need no command remain. */

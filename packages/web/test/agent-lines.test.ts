@@ -6,12 +6,33 @@ import { agentLines } from '../site/lib/agent-lines';
 const urls = { mcpb: 'https://example.test/x.mcpb', mcpUrl: 'http://127.0.0.1:1/mcp' };
 const line = (cmd: { command: string; args: string[] }, platform: string, id: string) => agentLines(cmd, platform, urls).find((l) => l.id === id)!;
 
-// A small PowerShell-style parser: single-quoted words with '' for a quote, split on spaces between them.
-const parsePs = (s: string) => [...s.matchAll(/'((?:[^']|'')*)'/g)].map((m) => m[1].replaceAll("''", "'"));
+// A small PowerShell-style parser: PowerShell takes ' and the typographic quotes U+2018 to U+201B as
+// single quotes, and two of them in a row inside a word as one.
+const Q = /['\u2018\u2019\u201A\u201B]/;
+const parsePs = (s: string) => {
+  const words: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    if (!Q.test(s[i])) continue;
+    let w = '';
+    for (i++; i < s.length; i++) {
+      if (Q.test(s[i]) && Q.test(s[i + 1] ?? '')) w += s[i++];
+      else if (Q.test(s[i])) break;
+      else w += s[i];
+    }
+    words.push(w);
+  }
+  return words;
+};
 
 test('a Windows command with a quote in its path round-trips', () => {
   const cmd = { command: "C:\\Users\\Ann O'Brien\\AppData\\Local\\Mera News\\current\\node\\node.exe", args: ["C:\\Users\\Ann O'Brien\\AppData\\Local\\Mera News\\current\\server\\server.cjs", 'mcp'] };
   const text = line(cmd, 'win32', 'codex').text;
+  assert.deepEqual(parsePs(text.slice(text.indexOf('-- ') + 3)), [cmd.command, ...cmd.args]);
+});
+
+test('a Windows path with a typographic apostrophe stays one word', () => {
+  const cmd = { command: 'C:\\Users\\Ann O\u2019Brien\\Mera News\\node.exe', args: ['C:\\Users\\Ann O\u2018Brien\\server.cjs', 'mcp'] };
+  const text = line(cmd, 'win32', 'claude-code').text;
   assert.deepEqual(parsePs(text.slice(text.indexOf('-- ') + 3)), [cmd.command, ...cmd.args]);
 });
 
