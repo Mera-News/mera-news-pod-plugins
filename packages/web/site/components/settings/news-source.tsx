@@ -1,11 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { KeyRequestForm } from '@/components/key-request';
 import { ApiError, useApi, usePost, useRestarting } from '@/components/session';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { countryNameFor3 } from '@/lib/key-request';
+import { countryNameFor3, KEY_PAGE } from '@/lib/key-request';
 import { languageName, plural } from '@/lib/news';
 import { cn } from '@/lib/utils';
 
@@ -90,13 +89,15 @@ export function NewsSourceChooser({ onSaved }: { onSaved?: () => void }) {
         <p className="font-medium">
           Mera News <span className="text-[13px] font-normal text-muted-foreground">Recommended</span>
         </p>
-        <KeyRequestForm />
+        <a href={KEY_PAGE} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: 'outline' }), 'self-start')}>
+          Get a Mera News key
+        </a>
         <label htmlFor="news-key" className="text-[12px] text-muted-foreground">
           Paste the key from the email
         </label>
         <div className="flex max-w-[420px] gap-2">
           <Input id="news-key" type="password" autoComplete="off" spellCheck={false} value={key} disabled={busy} onChange={(e) => setKey(e.target.value)} />
-          <Button disabled={busy || key.trim().length < 8} onClick={() => void save({ kind: 'mera', apiKey: key.trim() })}>
+          <Button disabled={busy || key.trim().length < 16} onClick={() => void save({ kind: 'mera', apiKey: key.trim() })}>
             Save
           </Button>
         </div>
