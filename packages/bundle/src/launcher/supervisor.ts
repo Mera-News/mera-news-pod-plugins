@@ -335,7 +335,7 @@ export async function run(): Promise<void> {
         for (const w of readyWaiters) w();
         readyWaiters = [];
         return;
-      case 'blocked': // another app (the Claude extension) holds the pod home; the pod takes over when it quits
+      case 'blocked': // another app (an AI app's extension) holds the pod home; the pod takes over when it quits
         podState = 'blocked';
         return;
       case 'restart':

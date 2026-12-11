@@ -271,7 +271,7 @@ describe('the launcher: supervisor, control server and commands', { skip: proces
   });
 
   it('open says another app holds Mera News instead of timing out', { timeout: 60_000 }, async () => {
-    const lock = acquireLock(path.join(podHome, 'data', 'pod.lock.db')); // as the Claude extension does
+    const lock = acquireLock(path.join(podHome, 'data', 'pod.lock.db')); // as an AI app's extension does
     try {
       const started = Date.now();
       const r = await cmd('open');

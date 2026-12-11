@@ -102,7 +102,7 @@ function spawnLauncher(app: string): void {
 
 class Blocked extends Error {}
 const blocked = (app: string) =>
-  new Blocked(`Mera News is installed, and it is already open in another app, such as Claude Desktop. Quit that app and Mera News starts here by itself. Then open it with: ${appPaths(app).launcher} open`);
+  new Blocked(`Mera News is installed, and it is already open in another app, such as an AI app's Mera News extension. Quit that app and Mera News starts here by itself. Then open it with: ${appPaths(app).launcher} open`);
 
 /** Starts Mera News when it is not running, and waits until the pod is ready. */
 export async function ensureRunning(app: string): Promise<void> {
