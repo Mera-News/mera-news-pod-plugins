@@ -206,6 +206,28 @@ describe('the launcher: supervisor, control server and commands', { skip: proces
     assert.equal((await control('GET', '/nothing')).status, 404);
   });
 
+  it('a store that cannot be set up leaves the pod running, so the source can be changed back', { timeout: 90_000 }, async () => {
+    const marker = path.join(app, 'store-config-fails');
+    fs.writeFileSync(marker, '');
+    try {
+      setSource(`http://127.0.0.1:${storePort}`);
+      assert.equal((await control('POST', '/restart')).status, 200);
+      await until('the pod without its store', async () => {
+        const s = await status();
+        return s.store === 'failed' && s.pod === 'ready';
+      }, 30_000);
+    } finally {
+      fs.rmSync(marker, { force: true });
+    }
+    setSource(data.origin);
+    assert.equal((await control('POST', '/restart')).status, 200);
+    await until('the pod on the first source', async () => {
+      const s = await status();
+      return s.store === 'off' && s.pod === 'ready';
+    }, 30_000);
+    assert.equal(fs.existsSync(path.join(app, 'store')), false);
+  });
+
   it('pointing pod.json at the store and restarting starts the store and reads news from it', { timeout: 90_000 }, async () => {
     setSource(`http://127.0.0.1:${storePort}`);
     assert.equal((await control('POST', '/restart')).status, 200);

@@ -147,7 +147,14 @@ export async function run(): Promise<void> {
     try {
       // A new store home gets the small embedding model; the hand-run store keeps its own default.
       if (!fs.existsSync(paths.storeHome) || fs.readdirSync(paths.storeHome).length === 0) {
-        await promisify(execFile)(process.execPath, [cli, 'config', 'set', 'embedder.model', 'e5-small', '--home', paths.storeHome], { env: env(), windowsHide: true });
+        try {
+          await promisify(execFile)(process.execPath, [cli, 'config', 'set', 'embedder.model', 'e5-small', '--home', paths.storeHome], { env: env(), windowsHide: true });
+        } catch (e) {
+          // The pod still starts: its website is where the person changes the source back.
+          storeState = 'failed';
+          log(`Your own sources could not be set up: ${oneLine(e)}`);
+          return;
+        }
       }
       if (stopping) return;
       const child = spawn(process.execPath, [cli, 'serve', '--home', paths.storeHome, '--port', String(port), '--every', '30'], {

@@ -13,6 +13,11 @@ const opt = (name) => args[args.indexOf(name) + 1];
 const home = opt('--home');
 
 if (args[0] === 'config' && args[1] === 'set') {
+  // A test makes setting up a new store home fail by leaving this file beside it.
+  if (fs.existsSync(path.join(path.dirname(home), 'store-config-fails'))) {
+    console.error('config set failed');
+    process.exit(1);
+  }
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ [args[2]]: args[3] }));
 } else if (args[0] === 'serve') {
