@@ -14,6 +14,7 @@ import { createFollowed } from './followed';
 import { createOnboarding } from './onboarding';
 import { article, createCountries, NewsError, publication, publicationArticles, search, storyReports, topStories } from './news';
 import { createAgent } from './agent';
+import { createChat } from './chat';
 import { createFirstRun } from './first-run';
 import { createLauncher } from './launcher';
 import { createNewsSource } from './news-source';
@@ -200,6 +201,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   const onboarding = createOnboarding(services);
   const newsSource = createNewsSource(services);
   const agent = createAgent(ctx.dataDir);
+  const chat = createChat(services);
   const launcher = createLauncher();
   const firstRun = createFirstRun(ctx.dataDir, writePrivate);
   // Each argument is checked here; a bad one answers the pod's error shape with what to do.
@@ -236,6 +238,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     ...newsSource.reads,
     ...agent.reads,
     ...launcher.reads,
+    ...chat.reads,
     '/api/keep-running/': () => keepRunning.state(),
   };
   const writes: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
@@ -247,6 +250,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     ...agent.writes,
     ...launcher.writes,
     ...firstRun.writes,
+    ...chat.writes,
     async '/api/keep-running/'(body) {
       if (typeof body.on !== 'boolean') throw new NewsError('bad_input', 'Say whether Mera News keeps running.', 'Reload the page and try again.');
       const r = await (body.on ? keepRunning.turnOn() : keepRunning.turnOff());
@@ -261,6 +265,8 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
       return { signedOut: true };
     },
   };
+
+  const streams: Record<string, (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>> = chat.streams;
 
   /** The body as an object, or undefined once an error answer was sent. Never logged: it can hold a fact, a key or a code. */
   async function jsonBody(req: http.IncomingMessage, res: http.ServerResponse): Promise<Record<string, unknown> | undefined> {
@@ -294,11 +300,17 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     }
     const read = Object.hasOwn(routes, pathname) ? routes[pathname] : undefined;
     const write = Object.hasOwn(writes, pathname) ? writes[pathname] : undefined;
-    if (!read && !write) return send(res, 404);
-    const allow = [read && 'GET', write && 'POST'].filter(Boolean).join(', ');
-    if ((req.method === 'POST' ? !write : !read) || req.method === 'HEAD') return send(res, 405, { allow });
+    const stream = Object.hasOwn(streams, pathname) ? streams[pathname] : undefined;
+    if (!read && !write && !stream) return send(res, 404);
+    const allow = [(read || stream) && 'GET', write && 'POST'].filter(Boolean).join(', ');
+    if ((req.method === 'POST' ? !write : !(read || stream)) || req.method === 'HEAD') return send(res, 405, { allow });
     if (!sessionValid(req.headers.authorization)) return send(res, 401, { 'www-authenticate': 'Bearer realm="mera-news-pod"' });
     try {
+      if (stream) {
+        // Answers line by line until the page goes; stop() closes every connection.
+        for (const [k, v] of Object.entries(COMMON)) res.setHeader(k, v);
+        return await stream(req, res);
+      }
       if (req.method === 'POST') {
         // The body is read only here, after the session.
         const body = await jsonBody(req, res);

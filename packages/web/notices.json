@@ -14,7 +14,8 @@
     "react",
     "react-dom",
     "scheduler",
-    "tailwindcss"
+    "tailwindcss",
+    "use-stick-to-bottom"
   ],
   "buildOnly": [
     "@tailwindcss/postcss",
