@@ -30,6 +30,9 @@ function DesktopFeed() {
   const lanes = useRef<HTMLDivElement>(null);
   const c = useConnection();
   const bare = c.kind === 'ready' && !c.status.ai && c.status.counts.topics === 0;
+  // Every hook runs before the browse return below: a status change flips it, and React needs the same hooks each render.
+  const filter = useCallback((list: FeedStory[]) => (q ? list.filter((s) => matches(s, q)) : list), [q]);
+  const shown = useMemo(() => filter(stories), [filter, stories]);
 
   if (ready && bare) {
     return (
@@ -42,9 +45,6 @@ function DesktopFeed() {
       </div>
     );
   }
-
-  const filter = useCallback((list: FeedStory[]) => (q ? list.filter((s) => matches(s, q)) : list), [q]);
-  const shown = useMemo(() => filter(stories), [filter, stories]);
 
   if (ready && facts === 0) {
     return (
