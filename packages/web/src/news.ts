@@ -141,6 +141,7 @@ const cursorOf = (p: { endCursor?: string | null; hasNextPage?: boolean } | unde
 
 /** One page of the most reported stories, for the world (GLOBAL) or one alpha-3 country. */
 export async function topStories(services: Services, country: string, after: string | null) {
+  if (after?.startsWith(NEWEST_CURSOR)) return newestStories(services, country, after.slice(NEWEST_CURSOR.length));
   type Reply = { topHeadlinesForCountry: { headlines: { clusterSize?: number | null; article: ArticleIn }[]; pageInfo: { endCursor?: string | null; hasNextPage: boolean } } };
   const page = (after: string | null) => ask<Reply>(services, 'GetTopHeadlinesForCountry', TOP, { countryCode: country === 'GLOBAL' ? null : country, first: STORIES_PER_PAGE, after });
   // A cursor names its edition: when the edition was made again since, the list starts again from page 1.
@@ -152,19 +153,25 @@ export async function topStories(services: Services, country: string, after: str
       return page(null);
     })
   ).topHeadlinesForCountry;
-  if (got.headlines.length === 0 && !after) {
-    // The one-computer store builds no headlines: show the newest articles instead.
-    type Newest = { articlesForCountry: { articles: ArticleIn[]; pageInfo: { endCursor?: string | null; hasNextPage: boolean } } };
-    const n = (await ask<Newest>(services, 'GetArticlesForCountry', NEWEST, { countryCode: country === 'GLOBAL' ? null : country, first: STORIES_PER_PAGE, after: null, order: 'NEWEST' })).articlesForCountry;
-    return {
-      stories: await withEnglish(services, n.articles.flatMap((a) => storyOut(a, 1) ?? []).map((s) => ({ ...s, newest: true as const }))),
-      nextCursor: cursorOf(n.pageInfo),
-    };
-  }
+  // The one-computer store builds no headlines: show the newest articles instead.
+  if (got.headlines.length === 0 && !after) return newestStories(services, country, null);
   return {
     stories: await withEnglish(services, got.headlines.flatMap((h) => storyOut(h.article, h.clusterSize ?? 1) ?? [])),
     nextCursor: cursorOf(got.pageInfo),
     ...(restarted ? { note: 'The top stories were made again, so this list starts again from the top.' } : {}),
+  };
+}
+
+// Marks a cursor of the newest-articles list, so its next page continues that list, not the headlines.
+const NEWEST_CURSOR = 'newest:';
+
+async function newestStories(services: Services, country: string, after: string | null) {
+  type Newest = { articlesForCountry: { articles: ArticleIn[]; pageInfo: { endCursor?: string | null; hasNextPage: boolean } } };
+  const n = (await ask<Newest>(services, 'GetArticlesForCountry', NEWEST, { countryCode: country === 'GLOBAL' ? null : country, first: STORIES_PER_PAGE, after, order: 'NEWEST' })).articlesForCountry;
+  const next = cursorOf(n.pageInfo);
+  return {
+    stories: await withEnglish(services, n.articles.flatMap((a) => storyOut(a, 1) ?? []).map((s) => ({ ...s, newest: true as const }))),
+    nextCursor: next ? NEWEST_CURSOR + next : null,
   };
 }
 

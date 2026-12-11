@@ -315,14 +315,19 @@ test('World with no headlines (the one-computer store) falls back to the newest 
     const world = await get('/api/top/');
     assert.equal(world.status, 200);
     assert.deepEqual(world.body.stories.map((s: any) => [s.id, s.newest, s.reports]), [['a', true, 1]]);
-    assert.equal(world.body.nextCursor, 'x');
     const ask = calls.find((c) => c.operationName === 'GetArticlesForCountry')!;
     assert.equal(ask.variables.countryCode, null);
     assert.equal(ask.variables.order, 'NEWEST');
+    // The next page keeps going through the newest articles, from their own cursor.
+    let before = calls.length;
+    const next = await get(`/api/top/?after=${encodeURIComponent(world.body.nextCursor)}`);
+    assert.equal(next.status, 200);
+    assert.deepEqual(calls.slice(before).filter((c) => c.operationName !== 'GetArticlesForTopicsByIds').map((c) => [c.operationName, c.variables.after, c.variables.order]), [['GetArticlesForCountry', 'x', 'NEWEST']]);
+    assert.equal(next.body.stories[0].newest, true);
     await get('/api/top/?c=NLD');
     assert.equal(calls.filter((c) => c.operationName === 'GetArticlesForCountry').at(-1)!.variables.countryCode, 'NLD');
-    // A later page that comes back empty is the end of the list, not a reason to ask again.
-    const before = calls.length;
+    // A later headlines page that comes back empty is the end of the list, not a reason to ask again.
+    before = calls.length;
     await get('/api/top/?after=abc');
     assert.deepEqual(calls.slice(before).map((c) => c.operationName), ['GetTopHeadlinesForCountry']);
   });
