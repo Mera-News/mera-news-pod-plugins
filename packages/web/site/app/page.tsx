@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { AiLine, Browse } from '@/components/browse';
 import { Lane, LaneError, LaneSkeleton, type Show } from '@/components/lane';
 import { PhoneFeed } from '@/components/phone/feed';
+import { SourceProgress } from '@/components/source-progress';
 import { SearchField } from '@/components/search-field';
 import { useConnection } from '@/components/session';
 import { Empty, PublisherLine, TopBar } from '@/components/top-bar';
@@ -40,6 +41,7 @@ function DesktopFeed() {
         <TopBar>
           <h1 className="text-[17px] font-semibold tracking-[-0.01em]">Your news</h1>
         </TopBar>
+        <SourceProgress className="px-7 pt-4" />
         <Browse />
         <PublisherLine className="mt-0 pt-4 pb-4" />
       </div>
@@ -113,6 +115,8 @@ function DesktopFeed() {
           </label>
         )}
       </TopBar>
+
+      <SourceProgress className="flex-none px-7 pt-5" />
 
       {!ai && (
         <div className="flex-none px-7 pt-5">

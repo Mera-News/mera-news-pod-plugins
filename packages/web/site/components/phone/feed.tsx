@@ -7,6 +7,7 @@ import { AiLine, Browse } from '@/components/browse';
 import { Headline } from '@/components/headline';
 import { LevelChip, NoteBox, Panel, PhoneHeader, Pills, ReadOn, ShareButton, SourceRow, StoryImage, StoryRow } from '@/components/phone/ui';
 import { useConnection } from '@/components/session';
+import { SourceProgress } from '@/components/source-progress';
 import { Empty, PublisherLine } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
 import { detailLink, fromFeed } from '@/lib/detail';
@@ -250,6 +251,7 @@ export function PhoneFeed() {
     return (
       <>
         {header}
+        <SourceProgress className="px-5 pt-3" />
         <Browse />
         <PublisherLine className="px-5" />
       </>
@@ -281,6 +283,7 @@ export function PhoneFeed() {
     <>
       {header}
       <div className="flex flex-col gap-3 px-4 pt-3">
+        <SourceProgress className="px-1" />
         {!ai && (
           <div className="px-1">
             <AiLine />
