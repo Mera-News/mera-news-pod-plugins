@@ -111,7 +111,7 @@ export function TopNews({ scope, lead, onSettled }: { scope: string; lead: React
       {lead}
       {failed ? (
         <button type="button" onClick={() => setAttempt((n) => n + 1)} className="self-start py-3 text-[15px] font-medium text-accent-foreground underline-offset-[3px] hover:underline">
-          {t('onboarding.v2.news.retry')}
+          {t('auth.tryAgain')}
         </button>
       ) : stories === null ? (
         <Skeleton />
