@@ -25,7 +25,19 @@ if (!fs.existsSync(path.join(site, 'index.html'))) throw new Error('The website 
 
 fs.rmSync(dist, { recursive: true, force: true });
 // Minified (names kept, for readable errors): the plugin directory refuses any file over 5 MiB.
-const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'warning', legalComments: 'none', minify: true, keepNames: true };
+// The version the launcher reports and checks updates against.
+const { version } = JSON.parse(fs.readFileSync(path.join(pkg, 'manifest.json'), 'utf8'));
+const common = {
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node22',
+  logLevel: 'warning',
+  legalComments: 'none',
+  minify: true,
+  keepNames: true,
+  define: { __MERA_NEWS_VERSION__: JSON.stringify(version) },
+};
 const metas = [
   await build({ ...common, metafile: true, entryPoints: [path.join(pkg, 'src/server.ts')], outfile: path.join(dist, 'server.cjs') }),
   await build({ ...common, metafile: true, entryPoints: [path.join(repo, 'packages/mcp/src/index.ts')], outfile: path.join(dist, 'mcp-plugin.cjs') }),

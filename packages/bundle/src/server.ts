@@ -11,8 +11,11 @@ import type * as Embed from 'mera-news-pod/embed';
 // The bridge is bundled from source with this file, so the mcp package need not be built first.
 import { runBridge } from '../../mcp/src/bin/bridge';
 import { mcpDataDir, NEWS_ROUTING_HINT, sessionHint } from '../../mcp/src/digest';
+import { appHome, installed, supervised } from '../../web/src/app-home';
 import { createKeepRunning, logFile, systemDeps } from '../../web/src/keep-running';
 import { ensureConfig } from './config';
+import * as cli from './launcher/cli';
+import { run } from './launcher/supervisor';
 
 const START_TIMEOUT_MS = 30_000;
 
@@ -41,6 +44,11 @@ async function listening(port: number, ms: number): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
+  // Installed with the one command, the launcher runs the pod: an app only connects to it.
+  if (installed(appHome())) {
+    await cli.mcp(appHome());
+    process.exit(0);
+  }
   dropDebrisKey();
   // The pod replaces the global fetch with its guard, which refuses loopback; the bridge keeps the real one.
   const direct = globalThis.fetch;
@@ -88,14 +96,18 @@ async function serve(): Promise<void> {
   } catch {
     // No log yet.
   }
-  // The agent has no app settings, so it never puts back a website the person turned off.
-  await ensureConfig(home, __dirname, process.env, { addWeb: false });
+  // Under the launcher the website is part of Mera News, and pod.json alone says where news comes
+  // from: an inherited "News server address" must never move it. The LaunchAgent has no app
+  // settings, so it never puts back a website the person turned off.
+  const launcher = supervised();
+  await ensureConfig(home, __dirname, launcher ? { ...process.env, MERA_NEWS_DATA_SERVER_URL: undefined } : process.env, { addWeb: launcher });
   // Each failed boot leaves the pod's fetch guard installed; the next try must start from the real fetch.
   const realFetch = globalThis.fetch;
   let running: Embed.Pod | undefined;
   let timer: NodeJS.Timeout | undefined;
   let stopping = false;
   const stop = async () => {
+    if (stopping) return;
     stopping = true;
     clearTimeout(timer);
     await running?.stop().catch(() => {});
@@ -103,12 +115,17 @@ async function serve(): Promise<void> {
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
+  if (launcher) {
+    process.on('message', (m: { meraNews?: unknown } | null) => void (m?.meraNews === 'stop' && stop()));
+    process.once('disconnect', () => void stop());
+  }
   let said = false;
   while (!stopping && !running) {
     try {
       globalThis.fetch = realFetch;
       running = await pod.boot({ home, createServices: pod.createServices, sink: (_level, line) => console.error(line) });
       console.error('Mera News is running on its own.');
+      if (launcher && process.connected) process.send!({ meraNews: 'ready' });
       // Once, after the takeover: a probe on every wait would bill the AI service each time.
       for (const line of await pod.probe(pod.loadConfig(home), realFetch)) console.error(line);
     } catch (error) {
@@ -135,10 +152,30 @@ function printSessionHint(): void {
   process.stdout.write(`${NEWS_ROUTING_HINT}\n${line ? `${line}\n` : ''}`);
 }
 
+const [command, ...args] = process.argv.slice(2);
+/** The `mera-news` commands; each exits when done. */
+const commands: Record<string, () => Promise<void>> = {
+  open: () => cli.open(appHome()),
+  status: () => cli.status(appHome(), args.includes('--json')),
+  stop: () => cli.stop(appHome()),
+  mcp: () => cli.mcp(appHome()),
+  update: () => cli.update(appHome()),
+  uninstall: () => cli.uninstall(appHome(), args.includes('--delete-data')),
+  setup: () => cli.runSetup(appHome(), args),
+};
+
 // Always run: a desktop app may start this file in an Electron utility process, where require.main is not this module.
-if (process.argv[2] === 'session-hint') printSessionHint();
+if (command === 'session-hint') printSessionHint();
+else if (command && Object.hasOwn(commands, command))
+  commands[command]().then(
+    () => process.exit(0),
+    (error) => {
+      console.error(oneLine(error));
+      process.exit(1);
+    },
+  );
 else
-  (process.argv[2] === 'serve' ? serve() : main()).catch((error) => {
+  (command === 'serve' ? serve() : command === 'run' ? run() : main()).catch((error) => {
     console.error(`Mera News could not start: ${oneLine(error)}`);
     process.exit(1);
   });

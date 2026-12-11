@@ -23,7 +23,7 @@ function freePort(): Promise<number> {
   });
 }
 
-const isMcp = (p: PluginEntry) => /(^|[\\/])(mcp|mera-news-pod-mcp|mcp-plugin\.cjs)[\\/]?$/.test(p.package);
+export const isMcp = (p: PluginEntry) => /(^|[\\/])(mcp|mera-news-pod-mcp|mcp-plugin\.cjs)[\\/]?$/.test(p.package);
 const isWeb = (p: PluginEntry) => /(^|[\\/])(web|mera-news-pod-web|web-plugin\.cjs)[\\/]?$/.test(p.package);
 
 /**
