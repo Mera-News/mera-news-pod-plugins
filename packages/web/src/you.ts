@@ -2,11 +2,24 @@
 // reply carries named fields only, and nothing a person typed is ever logged or sent back beyond
 // what the page shows them.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { PodServices } from 'mera-news-pod/plugin-api';
 import { NewsError } from './news';
 
 const MAX_STATEMENT = 300;
+// Owner decision: Mera's own gateway models (Qwen3.8 27B, Qwen3.6 35B-A3B) need this much memory and disk.
+// shortcut: fixed floors, not a per-model check; revisit when the recommended local models change.
+export const LOCAL_MIN_MEMORY_GB = 32;
+export const LOCAL_MIN_DISK_GB = 25;
+const GB = 1024 ** 3;
+
+/** Whether this computer can run the recommended local AI. An unknown disk is judged on memory alone. */
+export function machineFit(memBytes: number, diskBytes: number | null) {
+  const memoryGb = Math.round((memBytes / GB) * 10) / 10;
+  const freeDiskGb = diskBytes === null ? null : Math.round((diskBytes / GB) * 10) / 10;
+  return { memoryGb, freeDiskGb, canRunLocal: memBytes / GB >= LOCAL_MIN_MEMORY_GB && (diskBytes === null || diskBytes / GB >= LOCAL_MIN_DISK_GB) };
+}
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[\w.:-]{1,100}$/;
 
@@ -115,8 +128,45 @@ export function createYou(services: PodServices, dataDir: string) {
     '/api/profile/': profile,
     '/api/digest/': async () => digestView(readDigest(digestFile)),
     '/api/ai/providers/': async () => ({
-      providers: services.aiService.providers().map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, chatModel: p.chatModel ?? null, relevanceModel: p.relevanceModel ?? null, listsModels: p.listsModels })),
+      providers: services.aiService.providers().map((p) => ({
+        id: p.id,
+        name: p.name,
+        baseUrl: p.baseUrl,
+        chatModel: p.chatModel ?? null,
+        relevanceModel: p.relevanceModel ?? null,
+        listsModels: p.listsModels,
+        keyUrl: p.keyUrl ?? null,
+        termsUrl: p.termsUrl ?? null,
+        pricingUrl: p.pricingUrl ?? null,
+        setupUrl: p.setupUrl ?? null,
+        local: p.local ?? null,
+      })),
     }),
+    // The computer and the local AI programs on it. The pod's own call asks them: this plugin's fetch refuses loopback.
+    '/api/ai/detect/': async () => {
+      let disk: number | null = null;
+      try {
+        const st = fs.statfsSync(path.resolve(dataDir, '..', '..', '..'));
+        disk = Number(st.bavail) * Number(st.bsize);
+      } catch {
+        // an unreadable disk is reported as unknown
+      }
+      const machine = machineFit(os.totalmem(), disk);
+      const local = await Promise.all(
+        services.aiService
+          .providers()
+          .filter((p) => p.local && p.baseUrl)
+          .map(async (p) => {
+            try {
+              const r = await services.aiService.models({ baseUrl: p.baseUrl! });
+              return { id: p.id, name: p.name, running: true, models: r.models.filter((m) => typeof m === 'string') };
+            } catch {
+              return { id: p.id, name: p.name, running: false, models: [] as string[] };
+            }
+          }),
+      );
+      return { machine: { ...machine, platform: process.platform, arch: process.arch }, local };
+    },
   };
 
   const writes: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {

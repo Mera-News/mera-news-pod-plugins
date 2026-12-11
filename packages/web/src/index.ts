@@ -12,6 +12,10 @@ import { ADDRESS_FILE, checkCode, LINK_KEY_FILE, readPrivate } from './link';
 import { feed, FEED_PAGE } from './feed';
 import { createFollowed } from './followed';
 import { article, createCountries, NewsError, publication, publicationArticles, search, storyReports, topStories } from './news';
+import { createAgent } from './agent';
+import { createFirstRun } from './first-run';
+import { createLauncher } from './launcher';
+import { createNewsSource } from './news-source';
 import { createSources } from './sources';
 import { loadSite, type SiteFile } from './site';
 import { createYou } from './you';
@@ -192,6 +196,10 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   const you = createYou(services, ctx.dataDir);
   const followed = createFollowed(services);
   const sources = createSources(services);
+  const newsSource = createNewsSource(services);
+  const agent = createAgent(ctx.dataDir);
+  const launcher = createLauncher();
+  const firstRun = createFirstRun(ctx.dataDir, writePrivate);
   // Each argument is checked here; a bad one answers the pod's error shape with what to do.
   const arg = (q: URLSearchParams, key: string, pattern: RegExp, fallback?: string) => {
     const v = q.get(key) ?? fallback;
@@ -200,7 +208,10 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   };
   const cursor = (q: URLSearchParams) => (q.has('after') ? arg(q, 'after', /^[\w.:+/=-]{1,500}$/) : null);
   const routes: Record<string, (q: URLSearchParams) => Promise<unknown>> = {
-    '/api/status/': () => services.reading.status(),
+    '/api/status/': async () => {
+      const status = await services.reading.status();
+      return { ...status, firstRun: firstRun.read(status) };
+    },
     '/api/countries/': () => countries(),
     '/api/top/': (q) => topStories(services, arg(q, 'c', /^(GLOBAL|[A-Z]{3})$/, 'GLOBAL'), cursor(q)),
     '/api/story/': (q) => storyReports(services, arg(q, 'id', /^[\w.:-]{1,100}$/), cursor(q)),
@@ -219,12 +230,19 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     ...you.reads,
     ...followed.reads,
     ...sources.reads,
+    ...newsSource.reads,
+    ...agent.reads,
+    ...launcher.reads,
     '/api/keep-running/': () => keepRunning.state(),
   };
   const writes: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
     ...you.writes,
     ...followed.writes,
     ...sources.writes,
+    ...newsSource.writes,
+    ...agent.writes,
+    ...launcher.writes,
+    ...firstRun.writes,
     async '/api/keep-running/'(body) {
       if (typeof body.on !== 'boolean') throw new NewsError('bad_input', 'Say whether Mera News keeps running.', 'Reload the page and try again.');
       const r = await (body.on ? keepRunning.turnOn() : keepRunning.turnOff());

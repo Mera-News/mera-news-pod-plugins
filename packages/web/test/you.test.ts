@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { FactView, PodServices, PodStatus, ProfileView } from 'mera-news-pod/plugin-api';
 import { siteLink } from '../src/link';
+import { LOCAL_MIN_DISK_GB, LOCAL_MIN_MEMORY_GB, machineFit } from '../src/you';
 import { run, STATUS, type Running } from './helpers';
 
 const fact = (id: string, over: Partial<FactView> = {}): FactView => ({
@@ -210,7 +211,7 @@ test('the providers come from the pod with only the fields the page uses', async
     aiService: {
       ...AI,
       providers: () => [
-        { id: 'one', name: 'One', baseUrl: 'https://one.example/v1', chatModel: 'big', relevanceModel: 'small', listsModels: true, extra: 'x' } as never,
+        { id: 'one', name: 'One', baseUrl: 'https://one.example/v1', chatModel: 'big', relevanceModel: 'small', listsModels: true, keyUrl: 'https://one.example/key', termsUrl: 'https://one.example/terms', pricingUrl: null, extra: 'x' } as never,
         { id: 'other', name: 'Other', baseUrl: null, listsModels: false } as never,
       ],
     },
@@ -218,8 +219,8 @@ test('the providers come from the pod with only the fields the page uses', async
   await using(r, async () => {
     assert.deepEqual((await get('/api/ai/providers/')).body, {
       providers: [
-        { id: 'one', name: 'One', baseUrl: 'https://one.example/v1', chatModel: 'big', relevanceModel: 'small', listsModels: true },
-        { id: 'other', name: 'Other', baseUrl: null, chatModel: null, relevanceModel: null, listsModels: false },
+        { id: 'one', name: 'One', baseUrl: 'https://one.example/v1', chatModel: 'big', relevanceModel: 'small', listsModels: true, keyUrl: 'https://one.example/key', termsUrl: 'https://one.example/terms', pricingUrl: null, setupUrl: null, local: null },
+        { id: 'other', name: 'Other', baseUrl: null, chatModel: null, relevanceModel: null, listsModels: false, keyUrl: null, termsUrl: null, pricingUrl: null, setupUrl: null, local: null },
       ],
     });
   });
@@ -337,5 +338,45 @@ test('a change to the facts or their topics refreshes the session hint the assis
     assert.deepEqual(hint(), { facts: 1, toReview: 0, findingTopics: 0, noTopics: 0 });
     await post('/api/facts/remove/', { id: '1' });
     assert.deepEqual(hint(), { facts: 0, toReview: 0, findingTopics: 0, noTopics: 0 });
+  });
+});
+
+test('machineFit applies the memory and disk floors, and an unknown disk is judged on memory', () => {
+  const GB = 1024 ** 3;
+  assert.equal(machineFit(LOCAL_MIN_MEMORY_GB * GB, LOCAL_MIN_DISK_GB * GB).canRunLocal, true);
+  assert.equal(machineFit((LOCAL_MIN_MEMORY_GB - 1) * GB, 500 * GB).canRunLocal, false);
+  assert.equal(machineFit(64 * GB, (LOCAL_MIN_DISK_GB - 1) * GB).canRunLocal, false);
+  assert.deepEqual(machineFit(64 * GB, null), { memoryGb: 64, freeDiskGb: null, canRunLocal: true });
+});
+
+test('detect asks the pod about each local service: running with its models, off, or running with none pulled', async () => {
+  const asked: string[] = [];
+  const { r, get } = await signedIn({
+    aiService: {
+      ...AI,
+      providers: () => [
+        { id: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', listsModels: true, local: true },
+        { id: 'lmstudio', name: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', listsModels: true, local: true },
+        { id: 'empty', name: 'Empty', baseUrl: 'http://127.0.0.1:1/v1', listsModels: true, local: true },
+        { id: 'cloud', name: 'Cloud', baseUrl: 'https://c.example/v1', listsModels: true },
+      ] as never,
+      models: async ({ baseUrl }) => {
+        asked.push(baseUrl);
+        if (baseUrl.includes(':1234')) throw podError('ai_models_failed', 'off', 'start it');
+        return { models: baseUrl.includes(':11434') ? ['qwen'] : [] };
+      },
+    },
+  });
+  await using(r, async () => {
+    const res = (await get('/api/ai/detect/')).body;
+    assert.deepEqual(res.local, [
+      { id: 'ollama', name: 'Ollama', running: true, models: ['qwen'] },
+      { id: 'lmstudio', name: 'LM Studio', running: false, models: [] },
+      { id: 'empty', name: 'Empty', running: true, models: [] },
+    ]);
+    assert.equal(asked.length, 3);
+    assert.equal(typeof res.machine.memoryGb, 'number');
+    assert.equal(typeof res.machine.canRunLocal, 'boolean');
+    assert.ok(res.machine.freeDiskGb === null || res.machine.freeDiskGb > 0);
   });
 });
