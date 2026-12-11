@@ -58,6 +58,7 @@ function LocalCard({ onDone, onBack }: { onDone: () => void; onBack: () => void 
   const [detect, setDetect] = useState<Detect | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -83,11 +84,15 @@ function LocalCard({ onDone, onBack }: { onDone: () => void; onBack: () => void 
     if (!p?.baseUrl) return;
     const model = p.chatModel && models.includes(p.chatModel) ? p.chatModel : models[0];
     setError(null);
+    // The pod tests a local model before saving, which can take a minute or two.
+    setBusy(true);
     try {
       await post('/api/ai/', { baseUrl: p.baseUrl, model, ...(p.relevanceModel && models.includes(p.relevanceModel) ? { relevanceModel: p.relevanceModel } : {}) });
       onDone();
     } catch (e) {
       setError(e instanceof ApiError ? `${e.message} ${e.next}` : `Mera News could not use ${name}.`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -107,8 +112,8 @@ function LocalCard({ onDone, onBack }: { onDone: () => void; onBack: () => void 
               ) : l.models.length > 0 ? (
                 <>
                   <p>{p.name} is running.</p>
-                  <Button className="self-start" onClick={() => void use(p.id, p.name, l.models)}>
-                    Use it
+                  <Button className="self-start" disabled={busy} onClick={() => void use(p.id, p.name, l.models)}>
+                    {busy ? 'Testing' : 'Use it'}
                   </Button>
                 </>
               ) : (
@@ -122,7 +127,7 @@ function LocalCard({ onDone, onBack }: { onDone: () => void; onBack: () => void 
                   )}
                 </p>
               )}
-              {l.running && l.models.length === 0 && p.chatModel && <Command text={`ollama pull ${p.chatModel}`} />}
+              {p.id === 'ollama' && l.running && l.models.length === 0 && p.chatModel && <Command text={`ollama pull ${p.chatModel}`} />}
             </div>
           );
         })}
@@ -133,11 +138,11 @@ function LocalCard({ onDone, onBack }: { onDone: () => void; onBack: () => void 
           </p>
         ) : (
           <p>
-            This computer has {detect.machine.memoryGb} GB of memory and {detect.machine.freeDiskGb ?? 'unknown'} GB free. An AI provider will work better.
+            This computer has {detect.machine.memoryGb} GB of memory{detect.machine.freeDiskGb === null ? '' : ` and ${detect.machine.freeDiskGb} GB free`}. An AI provider will work better.
           </p>
         ))}
       {error && <p role="alert" className="text-[13px] text-destructive">{error}</p>}
-      <Button variant="ghost" className="self-start" onClick={onBack}>
+      <Button variant="ghost" className="self-start" disabled={busy} onClick={onBack}>
         Back
       </Button>
     </div>
