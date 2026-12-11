@@ -64,6 +64,17 @@ test('the command is null until the launcher is installed, and the address comes
   }
 });
 
+test('an mcp entry listed by its folder and with no port is reached on the default port of the plugin', async () => {
+  const { r, get } = await signedIn({}, (dataDir) =>
+    fs.writeFileSync(path.join(path.resolve(dataDir, '..', '..', '..'), 'pod.json'), JSON.stringify({ plugins: [{ package: '/x/mera-news-pod-plugins/packages/mcp' }] })),
+  );
+  try {
+    assert.equal((await get('/api/agent/')).body.mcpUrl, 'http://127.0.0.1:8787/mcp');
+  } finally {
+    await r.stop();
+  }
+});
+
 test('mcpUrl is null when pod.json lists no port', async () => {
   const { r, get } = await signedIn({}, (dataDir) => podJson(path.resolve(dataDir, '..', '..', '..'), 'x'));
   try {

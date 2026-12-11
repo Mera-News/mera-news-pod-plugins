@@ -344,9 +344,12 @@ test('a change to the facts or their topics refreshes the session hint the assis
 test('machineFit applies the memory and disk floors, and an unknown disk is judged on memory', () => {
   const GB = 1024 ** 3;
   assert.equal(machineFit(LOCAL_MIN_MEMORY_GB * GB, LOCAL_MIN_DISK_GB * GB).canRunLocal, true);
-  assert.equal(machineFit((LOCAL_MIN_MEMORY_GB - 1) * GB, 500 * GB).canRunLocal, false);
+  assert.equal(machineFit((LOCAL_MIN_MEMORY_GB - 4.1) * GB, 500 * GB).canRunLocal, false);
   assert.equal(machineFit(64 * GB, (LOCAL_MIN_DISK_GB - 1) * GB).canRunLocal, false);
   assert.deepEqual(machineFit(64 * GB, null), { memoryGb: 64, freeDiskGb: null, canRunLocal: true });
+  // Linux and Windows report a 32 GB computer as a little less (kernel and firmware reserve some); 24 GB stays out.
+  assert.equal(machineFit(31.3 * GB, 500 * GB).canRunLocal, true);
+  assert.equal(machineFit(24 * GB, 500 * GB).canRunLocal, false);
 });
 
 test('detect asks the pod about each local service: running with its models, off, or running with none pulled', async () => {

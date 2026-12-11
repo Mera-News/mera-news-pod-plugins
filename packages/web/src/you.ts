@@ -18,7 +18,9 @@ const GB = 1024 ** 3;
 export function machineFit(memBytes: number, diskBytes: number | null) {
   const memoryGb = Math.round((memBytes / GB) * 10) / 10;
   const freeDiskGb = diskBytes === null ? null : Math.round((diskBytes / GB) * 10) / 10;
-  return { memoryGb, freeDiskGb, canRunLocal: memBytes / GB >= LOCAL_MIN_MEMORY_GB && (diskBytes === null || diskBytes / GB >= LOCAL_MIN_DISK_GB) };
+  // Linux and Windows report a little less than is installed (kernel and firmware reserve some), and no computer ships between 24 and 32 GB.
+  const memoryOk = memBytes / GB >= LOCAL_MIN_MEMORY_GB - 4;
+  return { memoryGb, freeDiskGb, canRunLocal: memoryOk && (diskBytes === null || diskBytes / GB >= LOCAL_MIN_DISK_GB) };
 }
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[\w.:-]{1,100}$/;

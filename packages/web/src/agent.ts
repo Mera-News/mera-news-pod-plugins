@@ -8,12 +8,14 @@ import { NewsError } from './news';
 
 export const MCPB_URL = 'https://github.com/Mera-News/mera-news-pod-plugins/releases/latest/download/mera-news.mcpb';
 
-/** The mcp plugin's port from pod.json, or null when it is not listed. */
+/** The mcp plugin's port from pod.json (its own default when the entry names none), or null when it is not listed. */
 function mcpPort(home: string): number | null {
   try {
     const plugins = (JSON.parse(fs.readFileSync(path.join(home, 'pod.json'), 'utf8')) as { plugins?: { package?: unknown; config?: { port?: unknown } }[] }).plugins;
-    const entry = (Array.isArray(plugins) ? plugins : []).find((p) => typeof p?.package === 'string' && /(mcp-plugin\.cjs|mera-news-pod-mcp)$/.test(p.package));
-    const port = entry?.config?.port;
+    // The same names the bundle's config recognises: the package, its folder or the bundled file.
+    const entry = (Array.isArray(plugins) ? plugins : []).find((p) => typeof p?.package === 'string' && /(^|[\\/])(mcp|mera-news-pod-mcp|mcp-plugin\.cjs)[\\/]?$/.test(p.package));
+    if (!entry) return null;
+    const port = entry.config?.port === undefined ? 8787 : entry.config.port;
     return typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
   } catch {
     return null;
