@@ -44,7 +44,17 @@ const slotOf = <S extends string>(v: unknown, allowed: readonly S[]): S => {
 };
 const FOLLOW = ['follow1', 'follow2'] as const;
 const FACT = ['fact1', 'fact2'] as const;
-const optionalId = (v: unknown) => (v === undefined ? undefined : id(v, 'topic'));
+// Skill ids are paths (`facts/residence`).
+const optionalSkill = (v: unknown) => {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || !/^[\w.:-]{1,100}(\/[\w.:-]{1,100}){0,3}$/.test(v)) throw bad('This topic could not be found.');
+  return v;
+};
+// A publisher's country as the data server gives it: three letters or GLOBAL (two in older rows). The pod does not read it.
+const publisherCountry = (v: unknown) => {
+  if (typeof v !== 'string' || !/^(GLOBAL|[A-Z]{2,3})$/.test(v)) throw bad('This publication could not be found.');
+  return v;
+};
 
 export function createOnboarding(services: Pick<PodServices, 'onboarding'>) {
   const o = () => services.onboarding;
@@ -125,19 +135,19 @@ export function createOnboarding(services: Pick<PodServices, 'onboarding'>) {
     },
     '/api/onboarding/topics/more/': (b) => {
       const f = id(b.factId, 'fact');
-      const s = optionalId(b.skillId);
+      const s = optionalSkill(b.skillId);
       return inSiteWords(() => o().moreTopics(f, s));
     },
     '/api/onboarding/topics/retry/': (b) => {
       const f = id(b.factId, 'fact');
-      const s = optionalId(b.skillId);
+      const s = optionalSkill(b.skillId);
       return inSiteWords(() => o().retryTopics(f, s));
     },
     '/api/onboarding/sources/toggle/': (b) => {
       const publisherId = id(b.publisherId, 'publication');
       const name = text(b.name, 1, 200);
       if (!name) throw bad('This publication could not be found.');
-      return inSiteWords(() => o().toggleSource({ publisherId, name, countryCode: alpha2(b.countryCode) }));
+      return inSiteWords(() => o().toggleSource({ publisherId, name, countryCode: publisherCountry(b.countryCode) }));
     },
   };
   return { reads, writes };

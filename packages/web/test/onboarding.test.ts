@@ -85,9 +85,14 @@ test('each onboarding route calls the right method with checked arguments', asyn
       ['/api/onboarding/fact/confirm/', { slot: 'fact1', factId: 'f1' }, ['confirmFact', 'fact1', 'f1']],
       ['/api/onboarding/topics/remove/', { topicId: 't1' }, ['removeTopic', 't1']],
       ['/api/onboarding/topics/undo/', { topicId: 't1' }, ['undoRemoveTopic', 't1']],
-      ['/api/onboarding/topics/more/', { factId: 'f1', skillId: 'k1' }, ['moreTopics', 'f1', 'k1']],
+      // Skill ids are paths, as the card's `topSkillId` gives them.
+      ['/api/onboarding/topics/more/', { factId: 'f1', skillId: 'facts/residence' }, ['moreTopics', 'f1', 'facts/residence']],
       ['/api/onboarding/topics/retry/', { factId: 'f1' }, ['retryTopics', 'f1', undefined]],
+      ['/api/onboarding/topics/retry/', { factId: 'f1', skillId: 'topics/residence' }, ['retryTopics', 'f1', 'topics/residence']],
       ['/api/onboarding/sources/toggle/', { publisherId: 'p1', name: 'The Guardian', countryCode: 'GB' }, ['toggleSource', { publisherId: 'p1', name: 'The Guardian', countryCode: 'GB' }]],
+      // A data server publisher's country is three letters, or GLOBAL, as outlets() and searchSources() hand it on.
+      ['/api/onboarding/sources/toggle/', { publisherId: 'p1', name: 'The Guardian', countryCode: 'GBR' }, ['toggleSource', { publisherId: 'p1', name: 'The Guardian', countryCode: 'GBR' }]],
+      ['/api/onboarding/sources/toggle/', { publisherId: 'p2', name: 'Reuters', countryCode: 'GLOBAL' }, ['toggleSource', { publisherId: 'p2', name: 'Reuters', countryCode: 'GLOBAL' }]],
     ];
     for (const [path, body, expected] of cases) {
       calls.length = 0;
@@ -118,6 +123,8 @@ test('bad onboarding input answers 400 and asks the pod nothing', async () => {
       ['/api/onboarding/fact/take-back/', {}],
       ['/api/onboarding/go/', {}],
       ['/api/onboarding/sources/toggle/', { publisherId: 'p1', name: 'x', countryCode: 'gb' }],
+      ['/api/onboarding/sources/toggle/', { publisherId: 'p1', name: 'x', countryCode: 'GBRX' }],
+      ['/api/onboarding/topics/more/', { factId: 'f1', skillId: '../x y' }],
     ];
     for (const [p, b] of posts) assert.deepEqual([(await call(p, b)).status, p, JSON.stringify(b)], [400, p, JSON.stringify(b)]);
     assert.deepEqual(calls, []);
