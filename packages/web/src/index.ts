@@ -11,6 +11,7 @@ import { hostAllowed, originAllowed } from './guard';
 import { ADDRESS_FILE, checkCode, LINK_KEY_FILE, readPrivate } from './link';
 import { feed, FEED_PAGE } from './feed';
 import { createFollowed } from './followed';
+import { createOnboarding } from './onboarding';
 import { article, createCountries, NewsError, publication, publicationArticles, search, storyReports, topStories } from './news';
 import { createAgent } from './agent';
 import { createFirstRun } from './first-run';
@@ -196,6 +197,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   const you = createYou(services, ctx.dataDir);
   const followed = createFollowed(services);
   const sources = createSources(services);
+  const onboarding = createOnboarding(services);
   const newsSource = createNewsSource(services);
   const agent = createAgent(ctx.dataDir);
   const launcher = createLauncher();
@@ -229,6 +231,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
     '/api/search/': (q) => search(services, arg(q, 'q', /^(?=[\s\S]*\S)[\s\S]{1,200}$/).trim()),
     ...you.reads,
     ...followed.reads,
+    ...onboarding.reads,
     ...sources.reads,
     ...newsSource.reads,
     ...agent.reads,
@@ -238,6 +241,7 @@ export const createPlugin: PluginModule['createPlugin'] = (ctx: PluginContext): 
   const writes: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
     ...you.writes,
     ...followed.writes,
+    ...onboarding.writes,
     ...sources.writes,
     ...newsSource.writes,
     ...agent.writes,
