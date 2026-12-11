@@ -23,8 +23,16 @@ export interface Opens {
   onClick: (e: MouseEvent<HTMLAnchorElement>) => void;
 }
 
-/** The publisher's link, or plain text when there is none. */
-function Link({ href, lang, className, children, opens }: { href: string | null; lang?: string; className: string; children: ReactNode; opens?: Opens }) {
+/** The publisher's link, or plain text when there is none. A preview is no link: a click calls `onPreviewPress`. */
+function Link({ href, lang, className, children, opens, preview, onPreviewPress }: { href: string | null; lang?: string; className: string; children: ReactNode; opens?: Opens; preview?: boolean; onPreviewPress?: () => void }) {
+  if (preview) {
+    if (!onPreviewPress) return <span lang={lang} className={cn(className, 'no-underline hover:no-underline')}>{children}</span>;
+    return (
+      <button type="button" onClick={onPreviewPress} lang={lang} className={cn(className, 'cursor-pointer text-left')}>
+        {children}
+      </button>
+    );
+  }
   if (opens) {
     return (
       <a href={opens.href} onClick={opens.onClick} lang={lang} className={className}>
@@ -48,9 +56,11 @@ function Link({ href, lang, className, children, opens }: { href: string | null;
 export function Headline({
   report,
   size,
-  opens,
+  opens: opensTo,
   out = true,
   id,
+  preview = false,
+  onPreviewPress,
 }: {
   report: Pick<Report, 'title' | 'titleEn' | 'language' | 'publisher'> & { link: string | null };
   size: keyof typeof SIZE;
@@ -59,13 +69,18 @@ export function Headline({
   /** False where the card has its own Read on button beside the headline. */
   out?: boolean;
   id?: string;
+  /** Onboarding: no link out and no detail; a click calls `onPreviewPress`. */
+  preview?: boolean;
+  onPreviewPress?: () => void;
 }) {
-  const { as: As, link, original } = SIZE[size];
+  const { as: As, link: style, original } = SIZE[size];
   const lang = report.language === 'und' ? undefined : report.language;
   const translated = Boolean(report.titleEn) && report.titleEn !== report.title;
   const name = languageName(report.language);
   const from = name ? `Translated from ${name}` : 'Translated';
   const text = translated ? report.titleEn! : report.title;
+  const link = preview ? null : report.link;
+  const opens = preview ? undefined : opensTo;
   // The last character (a whole grapheme) carries the marks, so neither wraps onto a line of its own: a word never
   // breaks between its letters, and a headline with no spaces (Japanese, Chinese, Thai) still wraps.
   const cut = [...new Intl.Segmenter().segment(text)].pop()?.index ?? 0;
@@ -73,7 +88,7 @@ export function Headline({
     <>
       <As id={id} className="min-w-0">
         {/* A followed story can hold an article whose link the pod no longer has: then it is text only. */}
-        <Link href={report.link} opens={opens} lang={translated ? 'en' : lang} className={cn('text-pretty', link)}>
+        <Link href={link} opens={opens} preview={preview} onPreviewPress={onPreviewPress} lang={translated ? 'en' : lang} className={cn('text-pretty', style)}>
           {text.slice(0, cut)}
           <span className="whitespace-nowrap">
             {text.slice(cut)}
@@ -82,16 +97,16 @@ export function Headline({
                 <Languages aria-hidden className="size-[0.8em]" strokeWidth={2.25} />
               </span>
             )}
-            {report.link && !opens && (
+            {link && !opens && (
               <ExternalLink aria-hidden className="ml-1 inline size-3 -translate-y-px text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-md:hidden" />
             )}
           </span>
-          {report.link && !opens && <span className="sr-only"> (opens {report.publisher || 'the publisher'}&apos;s site)</span>}
+          {link && !opens && <span className="sr-only"> (opens {report.publisher || 'the publisher'}&apos;s site)</span>}
         </Link>
         {/* Straight to the publisher from a card, without the detail. On a phone the mark stays small and its tap area is 44px. */}
-        {opens && out && report.link && (
+        {opens && out && link && (
           <a
-            href={report.link}
+            href={link}
             target="_blank"
             rel="noopener noreferrer"
             title={`Read on ${report.publisher || 'the publisher'}`}

@@ -8,10 +8,27 @@ import { Button } from '@/components/ui/button';
 import { detailLink, fromFeed } from '@/lib/detail';
 import { byLevel, LEVEL_LABEL, type FeedStory, type Level as LevelName } from '@/lib/feed';
 import type { Lane as LaneData } from '@/lib/use-feed';
-import { plural } from '@/lib/news';
+import { age, languageLabel, plural, type Report } from '@/lib/news';
 import { cn } from '@/lib/utils';
 
 export type Show = 'all' | 'picked' | 'left-out';
+
+/** Onboarding shows a lane with no link out, no detail and no publication page; a headline click calls `onPreviewPress`. */
+export interface Preview {
+  preview?: boolean;
+  onPreviewPress?: () => void;
+}
+
+/** Publisher, age and language as plain text, for a preview where nothing leaves the page. */
+export function PlainMeta({ report }: { report: Pick<Report, 'publisher' | 'publishedAt' | 'language'> }) {
+  const parts = [age(report.publishedAt), languageLabel(report.language)].filter(Boolean);
+  return (
+    <p className="truncate text-[12px] text-muted-foreground max-md:text-[13px]">
+      <span className="font-medium text-foreground/80">{report.publisher || 'Unknown publisher'}</span>
+      {parts.map((p) => ` · ${p}`)}
+    </p>
+  );
+}
 
 /**
  * Picked against left out, out of everything that matched this fact. The two widths move as stories
@@ -61,7 +78,7 @@ export function Reason({ verdict, quiet }: { verdict: { reason: string; level?: 
 }
 
 /** A pick, or a story nobody has judged yet: the publisher's image on a lane's first card, where it came from, the headline and why. */
-function Card({ s, image, names }: { s: FeedStory; image: boolean; names: Map<string, string> }) {
+function Card({ s, image, names, preview, onPreviewPress }: { s: FeedStory; image: boolean; names: Map<string, string> } & Preview) {
   const [shown, setShown] = useState(Boolean(s.image));
   const picked = s.verdict?.verdict === 'picked';
   return (
@@ -78,8 +95,8 @@ function Card({ s, image, names }: { s: FeedStory; image: boolean; names: Map<st
           className="h-[90px] w-full rounded-[8px] bg-muted object-cover"
         />
       )}
-      <Meta report={s} />
-      <Headline report={s} size="card" opens={detailLink(fromFeed(s, names))} />
+      {preview ? <PlainMeta report={s} /> : <Meta report={s} />}
+      <Headline report={s} size="card" opens={detailLink(fromFeed(s, names))} preview={preview} onPreviewPress={onPreviewPress} />
       {picked ? (
         <Reason verdict={s.verdict!} />
       ) : (
@@ -90,15 +107,15 @@ function Card({ s, image, names }: { s: FeedStory; image: boolean; names: Map<st
 }
 
 /** Left out, with the reason each one was. Open by default only when that is all the page shows. */
-function LeftOut({ stories, count, open: always, names }: { stories: FeedStory[]; count: number; open: boolean; names: Map<string, string> }) {
+function LeftOut({ stories, count, open: always, names, preview, onPreviewPress }: { stories: FeedStory[]; count: number; open: boolean; names: Map<string, string> } & Preview) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const list = (
     <ul id={id} className="flex flex-col gap-3 pt-1">
       {stories.map((s) => (
         <li key={s.id} className="flex flex-col gap-0.5">
-          <Meta report={s} />
-          <Headline report={s} size="row" opens={detailLink(fromFeed(s, names))} />
+          {preview ? <PlainMeta report={s} /> : <Meta report={s} />}
+          <Headline report={s} size="row" opens={detailLink(fromFeed(s, names))} preview={preview} onPreviewPress={onPreviewPress} />
           <div className="pt-1.5">
             <Reason verdict={s.verdict!} quiet />
           </div>
@@ -135,6 +152,8 @@ export function Lane({
   names,
   onNearEnd,
   onRetry,
+  preview,
+  onPreviewPress,
 }: {
   lane: LaneData;
   stories: FeedStory[];
@@ -144,7 +163,7 @@ export function Lane({
   names: Map<string, string>;
   onNearEnd: () => void;
   onRetry: () => void;
-}) {
+} & Preview) {
   const fact = lane.counts ?? { ...lane.fact, matched: 0, picked: 0, leftOut: 0 };
   const picks = stories.filter((s) => s.verdict?.verdict === 'picked').sort(byLevel);
   const open = stories.filter((s) => !s.verdict);
@@ -172,12 +191,12 @@ export function Lane({
         className="-mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-1 pb-4 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
       >
       {cards.map((s, i) => (
-        <Card key={s.id} s={s} image={i === 0} names={names} />
+        <Card key={s.id} s={s} image={i === 0} names={names} preview={preview} onPreviewPress={onPreviewPress} />
       ))}
       {show !== 'left-out' && cards.length === 0 && (
         <p className="py-2 text-[13px] text-muted-foreground">{searching ? 'Nothing here matches your search.' : show === 'picked' ? 'Nothing picked for this fact yet.' : 'Nothing matched this fact yet.'}</p>
       )}
-      {show !== 'picked' && <LeftOut stories={left} count={show === 'left-out' || searching ? left.length : fact.leftOut} open={show === 'left-out'} names={names} />}
+      {show !== 'picked' && <LeftOut stories={left} count={show === 'left-out' || searching ? left.length : fact.leftOut} open={show === 'left-out'} names={names} preview={preview} onPreviewPress={onPreviewPress} />}
       {show === 'left-out' && left.length === 0 && lane.state === 'end' && (
         <p className="py-2 text-[13px] text-muted-foreground">{searching ? 'Nothing here matches your search.' : 'Nothing left out for this fact.'}</p>
       )}
