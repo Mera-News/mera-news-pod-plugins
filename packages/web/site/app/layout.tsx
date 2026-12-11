@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { ArticleDetail } from '@/components/article-detail';
+import { ChatPanel } from '@/components/chat/panel';
 import { Gate } from '@/components/gate';
+import { MeraButton } from '@/components/mera-button';
 import { Rail } from '@/components/rail';
 import { SessionProvider } from '@/components/session';
 import { TabBar } from '@/components/tab-bar';
@@ -45,6 +47,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               {children}
               {/* An article's detail opens over any page, named in the address. */}
               <ArticleDetail />
+              <MeraButton />
+              <ChatPanel />
             </Gate>
           </main>
           <TabBar />

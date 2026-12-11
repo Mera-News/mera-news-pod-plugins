@@ -8,10 +8,11 @@ import { Headline } from '@/components/headline';
 import { Reason } from '@/components/lane';
 import { LevelChip, NoteBox, ReadOn, SourceRow, StoryImage } from '@/components/phone/ui';
 import { PublisherLink } from '@/components/publisher-link';
-import { ApiError, useApi, usePost } from '@/components/session';
+import { ApiError, useApi, useConnection } from '@/components/session';
 import { PublisherLine } from '@/components/top-bar';
 import { buttonVariants } from '@/components/ui/button';
 import { closeDetail, detailGone, followText, knownStory, recheckDetail, useDetailId, type DetailStory } from '@/lib/detail';
+import { openChat } from '@/lib/chat';
 import { storyHref, type FollowedStory } from '@/lib/followed';
 import { age, languageName, plural, type Report } from '@/lib/news';
 import { firstReports, moreReports } from '@/lib/reports';
@@ -196,59 +197,57 @@ function Hero({ story }: { story: DetailStory }) {
   );
 }
 
-type FollowState = { kind: 'checking' } | { kind: 'open' } | { kind: 'busy' } | { kind: 'following'; id: string } | { kind: 'error'; error: ApiError };
+/** Where lib/chat.ts tells the page the chat closed (window event `mera:chat-closed`): a follow may have been saved in it. */
+const CHAT_CLOSED = 'mera:chat-closed';
 
-/** Follow this story, as from the app's article page; Following once the person does, opening the story. */
+/** Follow this story opens Mera's chat on it, as the app's article page; Following once the chat saved it, opening the story. */
 function Follow({ story }: { story: DetailStory }) {
   const get = useApi();
-  const post = usePost();
+  const c = useConnection();
+  const ai = c.kind === 'ready' && !!c.status.ai;
   const text = followText(story);
-  const [state, setState] = useState<FollowState>({ kind: 'checking' });
+  const [followId, setFollowId] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    get<{ stories: FollowedStory[] }>('/api/followed/').then(
-      ({ stories }) => {
-        const held = stories.find((s) => s.title === text || s.latest?.id === story.id);
-        if (live) setState(held ? { kind: 'following', id: held.id } : { kind: 'open' });
-      },
-      // The list is only a hint: following again answers that it is already followed.
-      () => live && setState({ kind: 'open' }),
-    );
+    const check = () =>
+      get<{ stories: FollowedStory[] }>('/api/followed/').then(
+        ({ stories }) => {
+          const held = stories.find((s) => s.title === text || s.latest?.id === story.id);
+          if (live) setFollowId(held ? held.id : null);
+        },
+        // The list is only a hint.
+        () => {},
+      );
+    void check();
+    window.addEventListener(CHAT_CLOSED, check);
+    window.addEventListener('focus', check);
     return () => {
       live = false;
+      window.removeEventListener(CHAT_CLOSED, check);
+      window.removeEventListener('focus', check);
     };
   }, [get, story.id, text]);
 
-  const follow = async () => {
-    setState({ kind: 'busy' });
-    try {
-      const r = await post<{ id: string }>('/api/followed/follow/', { text, fromArticleId: story.id });
-      setState({ kind: 'following', id: r.id });
-    } catch (e) {
-      setState({ kind: 'error', error: asError(e, 'This story could not be followed.') });
-    }
-  };
-
   const outline = cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11 max-md:text-[15px]');
-  if (state.kind === 'following') {
-    return (
-      <Link href={storyHref(state.id)} className={cn(outline, 'border-primary/70 text-accent-foreground')}>
-        <Check aria-hidden />
-        Following
-      </Link>
-    );
-  }
   return (
     <>
-      <button type="button" onClick={() => void follow()} disabled={state.kind !== 'open' && state.kind !== 'error'} aria-busy={state.kind === 'busy'} className={outline}>
-        <Plus aria-hidden />
-        {state.kind === 'busy' ? 'Following this story' : 'Follow this story'}
-      </button>
-      {state.kind === 'error' && (
-        <p role="alert" className="basis-full text-[13px] text-pretty">
-          <span className="font-medium">{state.error.message}</span> <span className="text-muted-foreground">{state.error.next}</span>
-        </p>
+      {followId ? (
+        <Link href={storyHref(followId)} className={cn(outline, 'border-primary/70 text-accent-foreground')}>
+          <Check aria-hidden />
+          Following
+        </Link>
+      ) : (
+        <button type="button" onClick={() => openChat({ article: story.id, follow: true })} disabled={!ai} className={outline}>
+          <Plus aria-hidden />
+          Follow this story
+        </button>
+      )}
+      {ai && (
+        <button type="button" onClick={() => openChat({ article: story.id })} className={outline}>
+          <Sparkles aria-hidden />
+          Ask Mera
+        </button>
       )}
     </>
   );

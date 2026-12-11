@@ -100,6 +100,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The session's token, for a request the helpers below cannot make (a streamed body). */
+export const sessionToken = () => stored.get();
+
 type Get = <T>(path: string) => Promise<T>;
 type Post = <T>(path: string, body: object) => Promise<T>;
 const notConnected = () => Promise.reject(new ApiError('Not connected.', 'Reload the page.'));

@@ -4,9 +4,10 @@ import { Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { Headline } from '@/components/headline';
-import { ApiError } from '@/components/session';
+import { ApiError, useConnection } from '@/components/session';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { openChat } from '@/lib/chat';
 import { byDay, clock, FOLLOW_MAX, storyHref, updated, useTimeline, type Entry, type FollowedStory } from '@/lib/followed';
 import { PublisherLink } from '@/components/publisher-link';
 import { languageLabel, plural } from '@/lib/news';
@@ -107,12 +108,20 @@ export function FollowForm({ follow, className, onDone }: { follow: (text: strin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const t = text.trim();
+  const c = useConnection();
+  // Chat needs an AI; without one the text follows directly.
+  const ai = c.kind === 'ready' && !!c.status.ai;
   return (
     <form
       className={cn('flex flex-col gap-2', className)}
       onSubmit={async (e) => {
         e.preventDefault();
         if (!t || busy) return;
+        if (ai) {
+          openChat({ followStory: true, draft: t });
+          setText('');
+          return;
+        }
         setBusy(true);
         setError(null);
         try {
