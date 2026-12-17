@@ -10,7 +10,7 @@ on:
 
 env:
   # The data server commit whose schema the fake data server in the tests serves.
-  DATA_SERVER_REV: 7564123947c21b71653a1e2ce2b9b00dbbde8147
+  DATA_SERVER_REV: fd9116215e637771ff576a9a0f4d5366a3895645
   # The data server commit whose news store (local/) the install archives carry.
   LOCAL_STORE_REV: c7bd8ebde2d348113c04f24eca08185938c31967
 
