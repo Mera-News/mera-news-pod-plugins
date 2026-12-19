@@ -5,8 +5,6 @@
 import type { PodServices } from 'mera-news-pod/plugin-api';
 import { alpha3Of, countryName, flagOf } from './countries';
 
-/** The roles the client gives a place. */
-
 type Services = Pick<PodServices, 'news' | 'display'>;
 
 export class NewsError extends Error {
