@@ -231,7 +231,7 @@ test('no hits asks nothing more', async () => {
   });
 });
 
-test('countries: the person\'s from their places, weightiest first, and every country Mera News has, by name', async () => {
+test('countries: the person\'s from their places, home first then as added (no weight), and every country Mera News has, by name', async () => {
   const held: Record<string, string>[] = [];
   const table = (rows?: Record<string, unknown>[]) => ({ hash: 'h', mode: 'replace' as const, ...(rows ? { rows } : {}) });
   const display = {
@@ -243,12 +243,14 @@ test('countries: the person\'s from their places, weightiest first, and every co
         tables: {
           facts: { ...table([{ statement: 'Lives in Utrecht' }]), hash: 'f1' },
           article_suggestions: { ...table([{ description_en: 'SECRET BODY TEXT' }]), hash: 's1' },
+          // Stored weights are ignored: by weight this would read USA, DEU, NLD.
           locations: table([
-            { country_code: 'us', weight: 0.2, role: 'not a role' },
-            { country_code: 'NL', weight: 0.9, city: 'Utrecht', role: 'home' },
-            { country_code: 'IN', weight: 0.5, valid_until: Date.now() - 1000 },
-            { country_code: 'NL', weight: 0.3, role: 'interest' },
-            { country_code: 'ZZ', weight: 1 },
+            { country_code: 'us', weight: 0.9, role: 'not a role', created_at: 3 },
+            { country_code: 'IN', weight: 0.5, valid_until: Date.now() - 1000, created_at: 1 },
+            { country_code: 'DE', weight: 0.1, role: 'travel', created_at: 2 },
+            { country_code: 'NL', weight: 0.3, role: 'interest', created_at: 6 },
+            { country_code: 'ZZ', weight: 1, created_at: 4 },
+            { country_code: 'NL', weight: 0.1, city: 'Utrecht', role: 'home', created_at: 5 },
           ]),
         },
       };
@@ -261,6 +263,7 @@ test('countries: the person\'s from their places, weightiest first, and every co
     assert.deepEqual(res.body, {
       yours: [
         { code: 'NLD', name: 'Netherlands', flag: '\u{1F1F3}\u{1F1F1}' },
+        { code: 'DEU', name: 'Germany', flag: '\u{1F1E9}\u{1F1EA}' },
         { code: 'USA', name: 'United States', flag: '\u{1F1FA}\u{1F1F8}' },
       ],
       all: [
@@ -268,12 +271,6 @@ test('countries: the person\'s from their places, weightiest first, and every co
         { code: 'XKK', name: 'Kosovo', flag: '\u{1F1FD}\u{1F1F0}' },
         { code: 'NLD', name: 'Netherlands', flag: '\u{1F1F3}\u{1F1F1}' },
         { code: 'QQQ', name: 'QQQ' },
-      ],
-      // Every place, the weightiest first, with its role where it has a known one.
-      places: [
-        { name: 'Utrecht, Netherlands', role: 'home' },
-        { name: 'Netherlands', role: 'interest' },
-        { name: 'United States' },
       ],
     });
     await get('/api/countries/');
