@@ -30,6 +30,8 @@ const STORY: FollowedStoryView = {
   updatedAt: '2026-01-02T03:04:05.000Z',
   followedAt: '2026-01-01T00:00:00.000Z',
   status: 'active',
+  keepFor: '1w',
+  gaps: [{ from: '2025-12-30T00:00:00.000Z', to: '2025-12-31T00:00:00.000Z' }],
 };
 
 const podError = (code: string) => Object.assign(new Error('The person follows no story with that id.'), { code, next: 'call followed.list for the stories followed now' });
@@ -50,6 +52,11 @@ function fake() {
       return { removed: true };
     },
     removeArticle: async (id, articleId) => (calls.push({ op: 'remove', args: [id, articleId] }), { removed: true }),
+    setKeepFor: async (id, keepFor) => {
+      calls.push({ op: 'keep', args: [id, keepFor] });
+      if (id !== 'ts1') throw podError('unknown_story');
+      return { keepFor };
+    },
   };
   return { followed, calls };
 }
@@ -88,6 +95,8 @@ test('the followed list and a timeline send only the named fields, and only the 
           updatedAt: '2026-01-02T03:04:05.000Z',
           followedAt: '2026-01-01T00:00:00.000Z',
           status: 'active',
+          keepFor: '1w',
+          gaps: [{ from: '2025-12-30T00:00:00.000Z', to: '2025-12-31T00:00:00.000Z' }],
         },
       ],
     });
@@ -122,7 +131,7 @@ test('the followed list and a timeline send only the named fields, and only the 
   }
 });
 
-test('follow, unfollow and remove check every field before the pod is asked', async () => {
+test('follow, unfollow, keep and remove check every field before the pod is asked', async () => {
   const { followed, calls } = fake();
   const { r, call } = await signedIn(followed);
   try {
@@ -153,6 +162,14 @@ test('follow, unfollow and remove check every field before the pod is asked', as
         ['remove', 'ts1', 'a2'],
       ],
     );
+
+    assert.deepEqual((await call('/api/followed/keep/', { id: 'ts1', keepFor: '1m' })).body, { keepFor: '1m' });
+    assert.deepEqual((await call('/api/followed/keep/', { id: 'ts9', keepFor: 'always' })).body.error, 'unknown_story');
+    for (const bad of [{ id: 'ts1' }, { id: 'ts1', keepFor: '3d' }, { id: 'ts1', keepFor: 'constructor' }, { keepFor: '2d' }, { id: '../x', keepFor: '2d' }]) {
+      const res = await call('/api/followed/keep/', bad);
+      assert.deepEqual([res.status, res.body.error], [400, 'bad_input'], JSON.stringify(bad));
+    }
+    assert.deepEqual(calls.filter((c) => c.op === 'keep').map((c) => c.args), [['ts1', '1m'], ['ts9', 'always']], 'a bad setting asks the pod nothing');
 
     assert.equal((await call('/api/followed/follow/', 'not json')).status, 400);
   } finally {
@@ -187,6 +204,7 @@ test('followed stories need a session, refuse a wrong method, and a paired phone
     assert.equal((await phone('/api/followed/story/?id=ts1')).status, 200);
     assert.equal((await phone('/api/followed/follow/', { text: 'Ajax' })).status, 200);
     assert.equal((await phone('/api/followed/remove/', { id: 'ts1', articleId: 'a1' })).status, 200);
+    assert.equal((await phone('/api/followed/keep/', { id: 'ts1', keepFor: '2d' })).status, 200);
     assert.equal((await phone('/api/followed/unfollow/', { id: 'ts1' })).status, 200);
     const unpaired = await r.request({ path: '/api/followed/', headers: FORWARDED });
     assert.equal(unpaired.status, 401, 'a phone that is not paired gets nothing');

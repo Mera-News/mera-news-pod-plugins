@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, useApi, usePost } from '@/components/session';
+import { withGaps, type Gap, type KeepFor, type TimelineItem } from '@/lib/keep';
 import { age } from '@/lib/news';
 
 /** One article of a followed story: its headline and where it came from, never its text. */
@@ -28,6 +29,16 @@ export interface FollowedStory {
   updatedAt: string;
   followedAt: string;
   status: 'active' | 'ended';
+  keepFor: KeepFor;
+  /** Stretches the pod could not check the story: articles published then may be missing. */
+  gaps: Gap[];
+}
+
+/** What following answered: a new story, or the one already followed for the same search. */
+export interface FollowResult {
+  id: string;
+  state: 'followed' | 'already';
+  hint: string;
 }
 
 /** A timeline entry: one event, with `copies` other reports of it folded under it. */
@@ -67,15 +78,21 @@ export const clock = (iso: string | null) => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
 };
 
-/** Entries in runs of one day each, newest first as the pod sends them. */
-export function byDay(entries: Entry[]): { day: string; entries: Entry[] }[] {
-  const out: { day: string; entries: Entry[] }[] = [];
-  for (const e of entries) {
-    const day = dayLabel(e.publishedAt);
-    if (out.at(-1)?.day === day) out.at(-1)!.entries.push(e);
-    else out.push({ day, entries: [e] });
+/** Timeline items in runs of one day each, newest first as the pod sends them; a gap goes by its end. */
+export function byDay(items: TimelineItem<Entry>[]): { day: string; items: TimelineItem<Entry>[] }[] {
+  const out: { day: string; items: TimelineItem<Entry>[] }[] = [];
+  for (const item of items) {
+    const day = dayLabel(item.kind === 'entry' ? item.entry.publishedAt : item.gap.to);
+    if (out.at(-1)?.day === day) out.at(-1)!.items.push(item);
+    else out.push({ day, items: [item] });
   }
   return out;
+}
+
+/** Sets how long a story keeps its articles; a shorter setting deletes the older ones at once. */
+export function useSetKeepFor() {
+  const post = usePost();
+  return useCallback((id: string, keepFor: KeepFor) => post<{ keepFor: KeepFor }>('/api/followed/keep/', { id, keepFor }), [post]);
 }
 
 /** Every story the person follows, with unfollow and follow. */
@@ -105,7 +122,7 @@ export function useFollowed() {
 
   const follow = useCallback(
     async (text: string) => {
-      const r = await post<{ id: string; state: 'followed' | 'already'; hint: string }>('/api/followed/follow/', { text });
+      const r = await post<FollowResult>('/api/followed/follow/', { text });
       await reload();
       return r;
     },
@@ -115,15 +132,19 @@ export function useFollowed() {
   /** The open story was seen: its new count is gone, here as on the pod. */
   const seen = useCallback((id: string) => setStories((list) => list?.map((s) => (s.id === id ? { ...s, newCount: 0 } : s)) ?? null), []);
 
-  return { stories, error, reload, unfollow, follow, seen };
+  /** The story's keep setting changed, here as on the pod. */
+  const kept = useCallback((id: string, keepFor: KeepFor) => setStories((list) => list?.map((s) => (s.id === id ? { ...s, keepFor } : s)) ?? null), []);
+
+  return { stories, error, reload, unfollow, follow, seen, kept };
 }
 
 type TimelineState = 'loading' | 'more' | 'end' | 'error';
 
 /** One story's timeline, a page at a time. Opening it marks it seen. */
-export function useTimeline(id: string, onSeen: (id: string) => void) {
+export function useTimeline(id: string, onSeen: (id: string) => void, onKept: (id: string, keepFor: KeepFor) => void) {
   const get = useApi();
   const post = usePost();
+  const setKeep = useSetKeepFor();
   const [story, setStory] = useState<FollowedStory | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -173,5 +194,16 @@ export function useTimeline(id: string, onSeen: (id: string) => void) {
     [post, id, entries],
   );
 
-  return { story, entries, state, error, more: () => cursor && void load(cursor), retry: () => void load(entries.length ? cursor : null), remove };
+  /** A shorter setting deletes older articles on the pod, so the timeline loads again from the top. */
+  const keepFor = useCallback(
+    async (k: KeepFor) => {
+      await setKeep(id, k);
+      onKept(id, k);
+      await load(null);
+    },
+    [setKeep, id, onKept, load],
+  );
+
+  const items = withGaps(entries, story?.gaps ?? [], state === 'end');
+  return { story, entries, items, state, error, more: () => cursor && void load(cursor), retry: () => void load(entries.length ? cursor : null), remove, keepFor };
 }

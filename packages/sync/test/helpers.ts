@@ -73,6 +73,7 @@ export function fakeServices(over: Partial<PodServices> = {}): { services: PodSe
       follow: async () => Promise.reject(new Error('not used')),
       unfollow: async () => ({ removed: true }),
       removeArticle: async () => ({ removed: true }),
+      setKeepFor: async (_id, keepFor) => ({ keepFor }),
     },
     reading: {
       status: async () => status(),

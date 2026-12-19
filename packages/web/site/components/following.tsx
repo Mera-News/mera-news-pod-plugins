@@ -7,7 +7,9 @@ import { Headline } from '@/components/headline';
 import { ApiError } from '@/components/session';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { byDay, clock, FOLLOW_MAX, storyHref, updated, useTimeline, type Entry, type FollowedStory } from '@/lib/followed';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { byDay, clock, FOLLOW_MAX, storyHref, updated, useSetKeepFor, useTimeline, type Entry, type FollowedStory, type FollowResult } from '@/lib/followed';
+import { gapLine, KEEP_CHOICES, keepTag, type Gap, type KeepFor } from '@/lib/keep';
 import { languageLabel, plural } from '@/lib/news';
 import { cn } from '@/lib/utils';
 
@@ -101,7 +103,7 @@ export function Confirm({ trigger, ...box }: Omit<Parameters<typeof ConfirmBox>[
 }
 
 /** The field that follows a story by what to search for. */
-export function FollowForm({ follow, className, onDone }: { follow: (text: string) => Promise<{ hint: string }>; className?: string; onDone: (hint: string) => void }) {
+export function FollowForm({ follow, className, onDone }: { follow: (text: string) => Promise<FollowResult>; className?: string; onDone: (result: FollowResult) => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -115,7 +117,7 @@ export function FollowForm({ follow, className, onDone }: { follow: (text: strin
         setBusy(true);
         setError(null);
         try {
-          onDone((await follow(t)).hint);
+          onDone(await follow(t));
           setText('');
         } catch (err) {
           setError(err instanceof ApiError ? err : new ApiError('The story could not be followed.', 'Try again in a minute.'));
@@ -139,6 +141,112 @@ export function FollowForm({ follow, className, onDone }: { follow: (text: strin
         </p>
       )}
     </form>
+  );
+}
+
+/** How long a story keeps its articles, as the app's segmented choice. Written on tap; a shorter one deletes older articles at once. */
+export function KeepChoice({ value, onChange, className }: { value: KeepFor; onChange: (k: KeepFor) => Promise<unknown>; className?: string }) {
+  const [shown, setShown] = useState(value);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const choose = async (k: KeepFor) => {
+    if (k === shown || busy) return;
+    const was = shown;
+    setShown(k);
+    setBusy(true);
+    setError(null);
+    try {
+      await onChange(k);
+    } catch (e) {
+      setShown(was);
+      setError(e instanceof ApiError ? e : new ApiError('The change could not be saved.', 'Try again in a minute.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="group" aria-label="Keep articles for" className={cn('flex flex-col gap-1.5', className)}>
+      <p aria-hidden className="text-[13px] font-medium text-muted-foreground max-md:text-[15px]">
+        Keep articles for
+      </p>
+      <ToggleGroup aria-label="Keep articles for" value={[shown]} onValueChange={(v: unknown[]) => typeof v[0] === 'string' && void choose(v[0] as KeepFor)} className="w-full">
+        {KEEP_CHOICES.map((c) => (
+          <ToggleGroupItem key={c.value} value={c.value} disabled={busy} className="flex-1 justify-center max-md:h-11 max-md:text-[15px]">
+            {c.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {error && (
+        <p role="alert" className="text-[13px] max-md:text-[15px]">
+          <span className="font-medium">{error.message}</span> <span className="text-muted-foreground">{error.next}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Said when the search is already a followed story: no second story, a link to the one that has it. */
+export function AlreadyFollowing({ id, name, onOpen }: { id: string; name: string; onOpen?: () => void }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <p>
+        Already following in{' '}
+        <Link href={storyHref(id)} onClick={onOpen} className={LINK}>
+          {name}
+        </Link>
+      </p>
+      <p className="text-muted-foreground">You&apos;ll get these stories there, or follow another angle.</p>
+    </div>
+  );
+}
+
+/** What a follow from the field answered: a new story with its keep choice, or where the search is already followed. */
+export function FollowOutcome({ result, stories, onKept, onOpen, className }: { result: FollowResult; stories: FollowedStory[] | null; onKept: (id: string, k: KeepFor) => void; onOpen?: () => void; className?: string }) {
+  const setKeep = useSetKeepFor();
+  if (result.state === 'already') {
+    const name = stories?.find((s) => s.id === result.id)?.title;
+    if (name) {
+      return (
+        <div role="status" className={className}>
+          <AlreadyFollowing id={result.id} name={name} onOpen={onOpen} />
+        </div>
+      );
+    }
+  }
+  return (
+    <div className={cn('flex flex-col gap-3', className)}>
+      <p role="status" className="text-pretty">
+        {result.hint}
+      </p>
+      {result.state === 'followed' && (
+        <KeepChoice
+          key={result.id}
+          value={stories?.find((s) => s.id === result.id)?.keepFor ?? '2d'}
+          onChange={async (k) => {
+            await setKeep(result.id, k);
+            onKept(result.id, k);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A stretch the pod could not check: articles published then may be missing. */
+export function GapRow({ gap, className }: { gap: Gap; className?: string }) {
+  return <p className={cn('text-[13px] text-muted-foreground italic max-md:text-[14px]', className)}>{gapLine(gap)}</p>;
+}
+
+/** The keep setting in a list row's meta line, only when it is not the default. */
+export function KeepTag({ keepFor }: { keepFor: KeepFor }) {
+  const tag = keepTag(keepFor);
+  if (!tag) return null;
+  return (
+    <>
+      {' · '}
+      <span className="sr-only">{tag.a11y}</span>
+      <span aria-hidden>{tag.label}</span>
+    </>
   );
 }
 
@@ -167,7 +275,10 @@ function StoryItem({ story, current, unfollow }: { story: FollowedStory; current
         </div>
       )}
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-2">
-        <p className="text-[12px] text-muted-foreground tabular-nums">{meta}</p>
+        <p className="text-[12px] text-muted-foreground tabular-nums">
+          {meta}
+          <KeepTag keepFor={story.keepFor} />
+        </p>
         <Confirm
           label="Unfollow this story"
           question="Stop following this story? Its timeline goes too."
@@ -210,8 +321,8 @@ export function EntryMeta({ e, className }: { e: Entry; className?: string }) {
 }
 
 /** One story's timeline on a computer: newest first, a heading for each day, each article a link out. */
-export function Timeline({ id, onSeen, onGone }: { id: string; onSeen: (id: string) => void; onGone: () => void }) {
-  const t = useTimeline(id, onSeen);
+export function Timeline({ id, onSeen, onKept, onGone }: { id: string; onSeen: (id: string) => void; onKept: (id: string, k: KeepFor) => void; onGone: () => void }) {
+  const t = useTimeline(id, onSeen, onKept);
   if (!t.story) {
     if (t.state === 'error' && t.error) {
       return (
@@ -242,18 +353,25 @@ export function Timeline({ id, onSeen, onGone }: { id: string; onSeen: (id: stri
         <p className="text-muted-foreground tabular-nums">
           {plural(s.articles, 'article')} · {updated(s.updatedAt)}
         </p>
+        <KeepChoice key={s.keepFor} value={s.keepFor} onChange={t.keepFor} className="mt-2 max-w-[420px]" />
       </header>
       {t.entries.length === 0 && t.state === 'end' && (
         <p className="text-pretty text-muted-foreground">Nothing on this story yet. New reports show here as Mera News finds them.</p>
       )}
       {/* A label can come back (dates out of order, several unknown), so a section is keyed by its place. */}
-      {byDay(t.entries).map(({ day, entries }, i) => (
+      {byDay(t.items).map(({ day, items }, i) => (
         <section key={`${i}-${day}`} aria-label={day} className="flex flex-col">
           <h3 className="sticky top-0 z-10 border-b bg-background py-2 text-[13px] font-semibold text-muted-foreground">{day}</h3>
           <ul className="flex flex-col">
-            {entries.map((e) => (
-              <EntryRow key={e.id} e={e} remove={t.remove} />
-            ))}
+            {items.map((item) =>
+              item.kind === 'entry' ? (
+                <EntryRow key={item.entry.id} e={item.entry} remove={t.remove} />
+              ) : (
+                <li key={`gap-${item.gap.from}-${item.gap.to}`} className="border-b py-3 last:border-b-0">
+                  <GapRow gap={item.gap} />
+                </li>
+              ),
+            )}
           </ul>
         </section>
       ))}

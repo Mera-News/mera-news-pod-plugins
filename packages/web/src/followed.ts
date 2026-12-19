@@ -1,6 +1,7 @@
-// Followed stories: the list, one story's timeline, follow, unfollow and taking an article off a
-// story. They are the person's own data, so a paired phone may use them too. Replies carry named
-// fields only: a headline, never any article text. No title or search text is ever logged.
+// Followed stories: the list, one story's timeline, follow, unfollow, how long a story keeps its
+// articles and taking an article off a story. They are the person's own data, so a paired phone may
+// use them too. Replies carry named fields only: a headline, never any article text. No title or
+// search text is ever logged.
 import type { FollowedArticle, FollowedStoryView, PodServices } from 'mera-news-pod/plugin-api';
 import { NewsError } from './news';
 
@@ -52,7 +53,11 @@ const storyOut = (s: FollowedStoryView) => ({
   updatedAt: s.updatedAt,
   followedAt: s.followedAt,
   status: s.status,
+  keepFor: s.keepFor,
+  gaps: s.gaps.map((g) => ({ from: g.from, to: g.to })),
 });
+
+const KEEP_FOR = ['2d', '1w', '1m', 'always'] as const;
 
 /** Text of 1 to `max` characters once spaces are tidied, or null. */
 const text = (v: unknown, max: number) => {
@@ -90,6 +95,13 @@ export function createFollowed(services: Pick<PodServices, 'followed'>) {
       if (typeof body.id !== 'string' || !ID.test(body.id)) throw bad('This story could not be found.');
       const id = body.id;
       return inSiteWords(() => f().unfollow(id));
+    },
+    async '/api/followed/keep/'(body) {
+      const { id, keepFor } = body;
+      if (typeof id !== 'string' || !ID.test(id)) throw bad('This story could not be found.');
+      const keep = KEEP_FOR.find((k) => k === keepFor);
+      if (!keep) throw bad('Choose 2 days, 1 week, 1 month or Always.');
+      return inSiteWords(() => f().setKeepFor(id, keep));
     },
     async '/api/followed/remove/'(body) {
       const { id, articleId } = body;

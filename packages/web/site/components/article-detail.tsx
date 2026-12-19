@@ -11,7 +11,8 @@ import { ApiError, useApi, usePost } from '@/components/session';
 import { PublisherLine } from '@/components/top-bar';
 import { buttonVariants } from '@/components/ui/button';
 import { closeDetail, detailGone, followText, knownStory, recheckDetail, useDetailId, type DetailStory } from '@/lib/detail';
-import { storyHref, type FollowedStory } from '@/lib/followed';
+import { AlreadyFollowing, KeepChoice } from '@/components/following';
+import { storyHref, useSetKeepFor, type FollowedStory, type FollowResult } from '@/lib/followed';
 import { age, languageName, plural, type Report } from '@/lib/news';
 import { firstReports, moreReports } from '@/lib/reports';
 import { usePhone } from '@/lib/use-phone';
@@ -195,12 +196,14 @@ function Hero({ story }: { story: DetailStory }) {
   );
 }
 
-type FollowState = { kind: 'checking' } | { kind: 'open' } | { kind: 'busy' } | { kind: 'following'; id: string } | { kind: 'error'; error: ApiError };
+// `fresh`: this tap made the follow (offer the keep choice); `already`: the search was followed before, under `name`.
+type FollowState = { kind: 'checking' } | { kind: 'open' } | { kind: 'busy' } | { kind: 'following'; id: string; fresh?: boolean; already?: string } | { kind: 'error'; error: ApiError };
 
 /** Follow this story, as from the app's article page; Following once the person does, opening the story. */
 function Follow({ story }: { story: DetailStory }) {
   const get = useApi();
   const post = usePost();
+  const setKeep = useSetKeepFor();
   const text = followText(story);
   const [state, setState] = useState<FollowState>({ kind: 'checking' });
 
@@ -222,8 +225,11 @@ function Follow({ story }: { story: DetailStory }) {
   const follow = async () => {
     setState({ kind: 'busy' });
     try {
-      const r = await post<{ id: string }>('/api/followed/follow/', { text, fromArticleId: story.id });
-      setState({ kind: 'following', id: r.id });
+      const r = await post<FollowResult>('/api/followed/follow/', { text, fromArticleId: story.id });
+      if (r.state === 'followed') return setState({ kind: 'following', id: r.id, fresh: true });
+      // Followed before under another title: name it, so the reader finds where these reports go.
+      const name = await get<{ stories: FollowedStory[] }>('/api/followed/').then(({ stories }) => stories.find((s) => s.id === r.id)?.title, () => undefined);
+      setState({ kind: 'following', id: r.id, already: name });
     } catch (e) {
       setState({ kind: 'error', error: asError(e, 'This story could not be followed.') });
     }
@@ -231,11 +237,20 @@ function Follow({ story }: { story: DetailStory }) {
 
   const outline = cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11 max-md:text-[15px]');
   if (state.kind === 'following') {
+    const id = state.id;
     return (
-      <Link href={storyHref(state.id)} className={cn(outline, 'border-primary/70 text-accent-foreground')}>
-        <Check aria-hidden />
-        Following
-      </Link>
+      <>
+        <Link href={storyHref(id)} className={cn(outline, 'border-primary/70 text-accent-foreground')}>
+          <Check aria-hidden />
+          Following
+        </Link>
+        {state.fresh && <KeepChoice value="2d" onChange={(k) => setKeep(id, k)} className="basis-full" />}
+        {state.already && (
+          <div role="status" className="basis-full text-[13px] text-pretty max-md:text-[15px]">
+            <AlreadyFollowing id={id} name={state.already} />
+          </div>
+        )}
+      </>
     );
   }
   return (

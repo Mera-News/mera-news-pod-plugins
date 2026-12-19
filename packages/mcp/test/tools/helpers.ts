@@ -75,6 +75,7 @@ export function fakeServices(over: { [K in keyof PodServices]?: Partial<PodServi
       follow: async () => Promise.reject(new Error('not used')),
       unfollow: async () => ({ removed: true }),
       removeArticle: async () => ({ removed: true }),
+      setKeepFor: async (_id, keepFor) => ({ keepFor }),
     },
     model: { chatCompletions: async () => new Response('{}') },
     news: { graphql: async () => ({ data: null }) },

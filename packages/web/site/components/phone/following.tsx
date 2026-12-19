@@ -3,12 +3,13 @@
 import { ChevronLeft, CircleMinus } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Confirm, ConfirmBox, EntryMeta, FollowForm, NotGrowingNote, StoryTitle } from '@/components/following';
+import { Confirm, ConfirmBox, EntryMeta, FollowForm, FollowOutcome, GapRow, KeepChoice, KeepTag, NotGrowingNote, StoryTitle } from '@/components/following';
 import { Headline } from '@/components/headline';
 import { Panel, PhoneHeader, StoryImage } from '@/components/phone/ui';
 import { Empty, PublisherLine } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
-import { byDay, storyHref, updated, useFollowed, useTimeline, type Entry, type FollowedStory } from '@/lib/followed';
+import { byDay, storyHref, updated, useFollowed, useTimeline, type Entry, type FollowedStory, type FollowResult } from '@/lib/followed';
+import type { KeepFor } from '@/lib/keep';
 import { plural } from '@/lib/news';
 
 const ROUND = 'flex size-11 shrink-0 items-center justify-center rounded-full border bg-card text-foreground/85';
@@ -46,7 +47,10 @@ function StoryCard({ story, unfollow }: { story: FollowedStory; unfollow: (id: s
           <Headline report={story.latest} size="row" />
         </div>
       )}
-      <p className="text-[14px] text-muted-foreground tabular-nums">{[updated(story.updatedAt), plural(story.articles, 'article')].filter(Boolean).join(' · ')}</p>
+      <p className="text-[14px] text-muted-foreground tabular-nums">
+        {[updated(story.updatedAt), plural(story.articles, 'article')].filter(Boolean).join(' · ')}
+        <KeepTag keepFor={story.keepFor} />
+      </p>
       {asking && (
         <ConfirmBox
           label="Unfollow this story"
@@ -92,8 +96,8 @@ function EntryCard({ e, remove }: { e: Entry; remove: (articleId: string) => Pro
 }
 
 /** One story's timeline on a phone: a back button and its title on top, the days and articles under it. */
-function PhoneTimeline({ id, onSeen, back }: { id: string; onSeen: (id: string) => void; back: () => void }) {
-  const t = useTimeline(id, onSeen);
+function PhoneTimeline({ id, onSeen, onKept, back }: { id: string; onSeen: (id: string) => void; onKept: (id: string, k: KeepFor) => void; back: () => void }) {
+  const t = useTimeline(id, onSeen, onKept);
   const s = t.story;
   return (
     <>
@@ -113,16 +117,17 @@ function PhoneTimeline({ id, onSeen, back }: { id: string; onSeen: (id: string) 
             <p className="text-[14px] text-muted-foreground tabular-nums">
               {plural(s.articles, 'article')} · {updated(s.updatedAt)}
             </p>
+            <KeepChoice key={s.keepFor} value={s.keepFor} onChange={t.keepFor} className="mt-3" />
           </div>
         )}
         {!s && t.state === 'loading' && <div aria-hidden className="h-[180px] animate-pulse rounded-[18px] bg-muted" />}
         {s && t.entries.length === 0 && t.state === 'end' && <p className="px-1 text-muted-foreground">Nothing on this story yet. New reports show here as Mera News finds them.</p>}
-        {byDay(t.entries).map(({ day, entries }, i) => (
+        {byDay(t.items).map(({ day, items }, i) => (
           <section key={`${i}-${day}`} aria-label={day} className="flex flex-col gap-3">
             <h3 className="px-1 pt-2 text-[15px] font-semibold text-muted-foreground">{day}</h3>
-            {entries.map((e) => (
-              <EntryCard key={e.id} e={e} remove={t.remove} />
-            ))}
+            {items.map((item) =>
+              item.kind === 'entry' ? <EntryCard key={item.entry.id} e={item.entry} remove={t.remove} /> : <GapRow key={`gap-${item.gap.from}-${item.gap.to}`} gap={item.gap} className="px-1" />,
+            )}
           </section>
         ))}
         {t.state === 'more' && (
@@ -156,9 +161,9 @@ function PhoneTimeline({ id, onSeen, back }: { id: string; onSeen: (id: string) 
 
 /** Following on a phone: the follow field and the stories as app cards, or one story's timeline. */
 export function PhoneFollowing({ id, followed, reading, back }: { id: string | null; followed: ReturnType<typeof useFollowed>; reading: boolean; back: () => void }) {
-  const { stories, error, reload, unfollow, follow, seen } = followed;
-  const [hint, setHint] = useState('');
-  if (id) return <PhoneTimeline key={id} id={id} onSeen={seen} back={back} />;
+  const { stories, error, reload, unfollow, follow, seen, kept } = followed;
+  const [result, setResult] = useState<FollowResult | null>(null);
+  if (id) return <PhoneTimeline key={id} id={id} onSeen={seen} onKept={kept} back={back} />;
   return (
     <>
       <PhoneHeader>
@@ -166,12 +171,8 @@ export function PhoneFollowing({ id, followed, reading, back }: { id: string | n
       </PhoneHeader>
       <div className="flex flex-col gap-3 px-4 pt-3">
         <Panel className="flex flex-col gap-2 p-3">
-          <FollowForm follow={follow} onDone={setHint} />
-          {hint && (
-            <p role="status" className="px-1 text-[14px] text-pretty text-muted-foreground">
-              {hint}
-            </p>
-          )}
+          <FollowForm follow={follow} onDone={setResult} />
+          {result && <FollowOutcome result={result} stories={stories} onKept={kept} onOpen={() => setResult(null)} className="px-1 text-[14px]" />}
         </Panel>
         {error && !stories && (
           <Panel role="alert" className="flex flex-col items-start gap-3 p-4">

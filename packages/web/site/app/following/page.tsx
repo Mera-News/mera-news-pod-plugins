@@ -2,12 +2,12 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { FollowForm, NotGrowingNote, StoryList, Timeline } from '@/components/following';
+import { FollowForm, FollowOutcome, NotGrowingNote, StoryList, Timeline } from '@/components/following';
 import { PhoneFollowing } from '@/components/phone/following';
 import { useConnection } from '@/components/session';
 import { Empty, TopBar } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
-import { useFollowed } from '@/lib/followed';
+import { useFollowed, type FollowResult } from '@/lib/followed';
 import { usePhone } from '@/lib/use-phone';
 
 export default function FollowingPage() {
@@ -33,22 +33,18 @@ function Following() {
 
 /** On a computer: the stories on the left, the open story's timeline on the right; each side scrolls on its own. */
 function DesktopFollowing({ id, followed, reading, back }: { id: string | null; followed: ReturnType<typeof useFollowed>; reading: boolean; back: () => void }) {
-  const { stories, error, reload, unfollow, follow, seen } = followed;
-  const [hint, setHint] = useState('');
+  const { stories, error, reload, unfollow, follow, seen, kept } = followed;
+  const [result, setResult] = useState<FollowResult | null>(null);
   const gone = async (storyId: string) => {
     await unfollow(storyId);
     if (storyId === id) back();
   };
   return (
     <div className="flex h-dvh min-h-0 flex-col">
-      <TopBar end={<FollowForm follow={follow} onDone={setHint} className="w-[360px] max-w-[42vw]" />}>
+      <TopBar end={<FollowForm follow={follow} onDone={setResult} className="w-[360px] max-w-[42vw]" />}>
         <h1 className="text-[15px] font-semibold tracking-[-0.01em]">Following</h1>
       </TopBar>
-      {hint && (
-        <p role="status" className="flex-none border-b px-7 py-2.5 text-[13px] text-pretty">
-          {hint}
-        </p>
-      )}
+      {result && <FollowOutcome result={result} stories={stories} onKept={kept} onOpen={() => setResult(null)} className="flex-none border-b px-7 py-2.5 text-[13px]" />}
       {error && !stories ? (
         <div role="alert" className="flex flex-col items-start gap-3 px-7 py-8">
           <p>
@@ -79,7 +75,7 @@ function DesktopFollowing({ id, followed, reading, back }: { id: string | null; 
           </section>
           <section aria-label="Timeline" className="min-w-0 flex-1 overflow-y-auto px-7 pt-5 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]">
             {id ? (
-              <Timeline key={id} id={id} onSeen={seen} onGone={back} />
+              <Timeline key={id} id={id} onSeen={seen} onKept={kept} onGone={back} />
             ) : (
               stories && (
                 <p className="pt-10 text-center text-muted-foreground">Choose a story to see every report on it, newest first.</p>
