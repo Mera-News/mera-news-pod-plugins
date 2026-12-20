@@ -26,6 +26,8 @@ const STORY: FollowedStoryView = {
   updatedAt: '2026-01-02T03:04:05.000Z',
   followedAt: '2026-01-01T00:00:00.000Z',
   status: 'active',
+  keepFor: '1w',
+  gaps: [],
 };
 
 const podError = (code: string) => Object.assign(new Error('The person follows no story with that id.'), { code, next: 'call followed.list for the stories followed now' });
@@ -46,6 +48,7 @@ function fake() {
       return { removed: true };
     },
     removeArticle: async (id, articleId) => (calls.push({ op: 'remove', args: [id, articleId] }), { removed: true }),
+    setKeepFor: async (_id, keepFor) => ({ keepFor }),
   };
   return { followed, calls };
 }

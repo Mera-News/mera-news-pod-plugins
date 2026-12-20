@@ -23,7 +23,7 @@
     "@anthropic-ai/mcpb": "2.1.2",
     "@types/node": "^26.6.6",
     "esbuild": "0.28.2",
-    "mera-news-pod": "git+https://github.com/Mera-News/mera-news-pod.git#eb6086422bf40aa265180b93f97045187a707013",
+    "mera-news-pod": "git+https://github.com/Mera-News/mera-news-pod.git#b5f781a8c675876c7207d4665c17ef51dfe17820",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "zod": "4.6.7"

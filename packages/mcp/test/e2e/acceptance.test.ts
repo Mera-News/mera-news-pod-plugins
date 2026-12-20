@@ -35,11 +35,11 @@ const topics = {
   'works nurse': ['a6', 'a7'],
   'nurse latest': ['a4', 'a2'],
 };
-// a9 and a10 come only as top headlines, whose reasons use the headline reason prompt.
+// a9 and a10 come only as top headlines, which the client's feed sync no longer asks for.
 const headlines = ['a9', 'a10'];
 const headlineTitles = new Set(articles.filter((a) => headlines.includes(a._id)).map((a) => a.title));
 // The fake's scores are hashes of the prompt text, so any client prompt edit can drop both headlines
-// under the reason gate. Rate the headlines 0.9 so a headline reason request is always made.
+// under the reason gate. Rate the headlines 0.9 so a headline that reached scoring would always get a reason request.
 function responder(body: ChatRequestBody): string {
   const reply = defaultResponder(body);
   const user = [...body.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
@@ -235,7 +235,7 @@ describe('the pod with the mcp plugin, driven by an MCP client', () => {
     await until('a request after resuming', 60_000, 500, () => data.requests.length > counts[0] || model.requests.length > counts[1]);
   });
 
-  it('applies a user prompt override to the one slot it names: topic reasons, not headline reasons', () => {
+  it('applies a user prompt override to the one slot it names, topic reasons, and asks no headline reason', () => {
     const userOf = (b: { messages: { role: string; content: string }[] }) => [...b.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
     const systemOf = (b: { messages: { role: string; content: string }[] }) => b.messages.find((m) => m.role === 'system')?.content ?? '';
     const isReason = (b: Parameters<typeof userOf>[0]) => /<<ARTICLE [a-f0-9]{12}>>/.test(userOf(b)) && !userOf(b).includes('===== Article ');
@@ -246,10 +246,9 @@ describe('the pod with the mcp plugin, driven by an MCP client', () => {
     const other = model.bodies.filter((b) => !isReason(b));
     assert.equal(headline.length + topic.length, reason.length, 'a reason request mixed topic and headline articles');
     assert.ok(topic.length > 0, 'no topic reason request reached the model');
-    assert.ok(headline.length > 0, 'no headline reason request reached the model');
+    assert.equal(headline.length, 0, 'a headline reason request reached the model, but feed sync asks for no top headlines');
     assert.ok(other.length > 0, 'no other request reached the model');
     for (const b of topic) assert.ok(systemOf(b).includes(MARKER), 'a topic reason request lacks the marker');
-    for (const b of headline) assert.ok(!systemOf(b).includes(MARKER), 'the marker reached the headline reason prompt');
     for (const b of other) assert.ok(!systemOf(b).includes(MARKER), `the marker leaked into another prompt: ${userOf(b).slice(0, 60)}`);
   });
 
