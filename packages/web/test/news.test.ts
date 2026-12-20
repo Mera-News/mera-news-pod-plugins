@@ -231,7 +231,7 @@ test('no hits asks nothing more', async () => {
   });
 });
 
-test('countries: the person\'s from their places, home first then as added (no weight), and every country Mera News has, by name', async () => {
+test('countries: the person\'s from their places, their own country first then as added (no weight, no role), and every country Mera News has, by name', async () => {
   const held: Record<string, string>[] = [];
   const table = (rows?: Record<string, unknown>[]) => ({ hash: 'h', mode: 'replace' as const, ...(rows ? { rows } : {}) });
   const display = {
@@ -241,16 +241,17 @@ test('countries: the person\'s from their places, home first then as added (no w
         schemaVersion: 1,
         registry: 1,
         tables: {
-          facts: { ...table([{ statement: 'Lives in Utrecht' }]), hash: 'f1' },
+          // The residence fact names the own country; an older row's role 'home' decides nothing.
+          facts: { ...table([{ id: 'f-home', statement: 'Lives in Utrecht', metadata_json: JSON.stringify({ places: ['NL'] }), created_at: 7 }]), hash: 'f1' },
           article_suggestions: { ...table([{ description_en: 'SECRET BODY TEXT' }]), hash: 's1' },
           // Stored weights are ignored: by weight this would read USA, DEU, NLD.
           locations: table([
             { country_code: 'us', weight: 0.9, role: 'not a role', created_at: 3 },
             { country_code: 'IN', weight: 0.5, valid_until: Date.now() - 1000, created_at: 1 },
-            { country_code: 'DE', weight: 0.1, role: 'travel', created_at: 2 },
+            { country_code: 'DE', weight: 0.1, role: 'home', created_at: 2 },
             { country_code: 'NL', weight: 0.3, role: 'interest', created_at: 6 },
             { country_code: 'ZZ', weight: 1, created_at: 4 },
-            { country_code: 'NL', weight: 0.1, city: 'Utrecht', role: 'home', created_at: 5 },
+            { country_code: 'NL', weight: 0.1, city: 'Utrecht', created_at: 5 },
           ]),
         },
       };
@@ -274,8 +275,35 @@ test('countries: the person\'s from their places, home first then as added (no w
       ],
     });
     await get('/api/countries/');
-    assert.deepEqual(held, [{}, { facts: 'f1', article_suggestions: 's1' }], 'the second read holds every table but places');
+    assert.deepEqual(held, [{}, { article_suggestions: 's1' }], 'the second read holds every table but places and facts');
     assertNoArticleText(res.body);
+  });
+});
+
+test('countries: with no residence fact, the country typed at onboarding comes first', async () => {
+  const display = {
+    snapshot: async (): Promise<Snapshot> => ({
+      schemaVersion: 1,
+      registry: 1,
+      tables: {
+        facts: { hash: 'f', mode: 'replace' as const, rows: [{ id: 'f1', statement: 'Follows cycling', metadata_json: JSON.stringify({ places: ['EU', 'FR'] }) }] },
+        locations: {
+          hash: 'l',
+          mode: 'replace' as const,
+          rows: [
+            { country_code: 'FR', provenance: 'chat', created_at: 1 },
+            { country_code: 'IN', provenance: 'user', city: 'Pune', created_at: 2 },
+            { country_code: 'DE', provenance: 'user', created_at: 3 },
+          ],
+        },
+      },
+    }),
+  } as unknown as PodServices['display'];
+  const { news: n } = news({ AllCountries: () => ({ data: { allCountries: [] } }) });
+  const { r, get } = await signedIn({ news: n, display });
+  await using(r, async () => {
+    const res = await get('/api/countries/');
+    assert.deepEqual((res.body as { yours: { code: string }[] }).yours.map((c) => c.code), ['DEU', 'FRA', 'IND']);
   });
 });
 

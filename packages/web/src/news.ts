@@ -251,6 +251,34 @@ export async function search(services: Services, query: string) {
   return { stories: [...lead.values()].flatMap(({ a, matches }) => storyOut(a, Math.max(matches, a.maxClusterSize ?? 1)) ?? []) };
 }
 
+// A copy of the client's `ownCountry` (the plugin imports only types): there is no marked home, so the
+// newest residence fact decides (its first country place, else the place row it made), else the
+// country the person typed at onboarding (a city-less row they added).
+const RESIDENCE_KEY = 'location: neighborhood/area, city, and country (preserve specifics)';
+function ownCountryOf(facts: Record<string, unknown>[], places: Record<string, unknown>[]): string | null {
+  const time = (f: Record<string, unknown>) => (typeof f.created_at === 'number' ? f.created_at : 0);
+  const residence = facts
+    .filter((f) => f.questionnaire_attribute === RESIDENCE_KEY || /^\s*lives in\b/i.test(typeof f.statement === 'string' ? f.statement : ''))
+    .sort((a, b) => time(b) - time(a));
+  const code = (v: unknown) => (typeof v === 'string' && /^[A-Za-z]{2}$/.test(v) && alpha3Of(v) ? v.toUpperCase() : null);
+  for (const f of residence) {
+    let listed: unknown;
+    try {
+      listed = typeof f.metadata_json === 'string' ? (JSON.parse(f.metadata_json) as { places?: unknown })?.places : undefined;
+    } catch {
+      listed = undefined;
+    }
+    for (const p of Array.isArray(listed) ? listed : []) {
+      const country = typeof p === 'string' ? code(p === 'UK' ? 'GB' : p.split('|')[0]) : null;
+      if (country) return country;
+    }
+    const row = places.find((l) => l.source_fact_id === f.id && code(l.country_code));
+    if (row) return code(row.country_code);
+  }
+  const typed = places.find((l) => l.provenance === 'user' && !l.city && code(l.country_code));
+  return typed ? code(typed.country_code) : null;
+}
+
 /** Tables a countries read already holds, so the next snapshot sends rows for places only. */
 export function createCountries(services: Services) {
   let held: Record<string, string> = {};
@@ -259,13 +287,16 @@ export function createCountries(services: Services) {
       services.display.snapshot({ hashes: held }),
       ask<{ allCountries: string[] }>(services, 'AllCountries', COUNTRIES, {}),
     ]);
-    held = Object.fromEntries(Object.entries(snapshot.tables).flatMap(([name, t]) => (name === 'locations' ? [] : [[name, t.hash]])));
+    held = Object.fromEntries(Object.entries(snapshot.tables).flatMap(([name, t]) => (name === 'locations' || name === 'facts' ? [] : [[name, t.hash]])));
     const now = Date.now();
-    // The person's places as the app orders them: home first, then as added; a place that has run out is left out.
+    // The person's places as the app orders them: their own country first, then as added; a place that has run out is left out.
     const added = (r: Record<string, unknown>) => (typeof r.created_at === 'number' ? r.created_at : Number.POSITIVE_INFINITY);
-    const places = (snapshot.tables.locations?.rows ?? [])
+    const rows = snapshot.tables.locations?.rows ?? [];
+    const own = ownCountryOf(snapshot.tables.facts?.rows ?? [], rows);
+    const isOwn = (r: Record<string, unknown>) => Number((r.country_code as string).toUpperCase() === own);
+    const places = rows
       .filter((r) => typeof r.country_code === 'string' && !(typeof r.valid_until === 'number' && r.valid_until < now))
-      .sort((a, b) => Number(b.role === 'home') - Number(a.role === 'home') || added(a) - added(b));
+      .sort((a, b) => isOwn(b) - isOwn(a) || added(a) - added(b));
     const yours = [...new Set(places.flatMap((r) => alpha3Of(r.country_code as string) ?? []))];
     const codes = [...new Set((Array.isArray(all.allCountries) ? all.allCountries : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c)))];
     const named = (code: string): Country => {
