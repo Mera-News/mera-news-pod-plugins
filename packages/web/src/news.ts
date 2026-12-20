@@ -275,7 +275,11 @@ function ownCountryOf(facts: Record<string, unknown>[], places: Record<string, u
     const row = places.find((l) => l.source_fact_id === f.id && code(l.country_code));
     if (row) return code(row.country_code);
   }
-  const typed = places.find((l) => l.provenance === 'user' && !l.city && code(l.country_code));
+  // The first one added (snapshot rows come in id order); an older family, work, travel or interest row never counts.
+  const added = (l: Record<string, unknown>) => (typeof l.created_at === 'number' ? l.created_at : Number.POSITIVE_INFINITY);
+  const typed = [...places]
+    .sort((a, b) => added(a) - added(b))
+    .find((l) => l.provenance === 'user' && !l.city && (l.role == null || l.role === 'place' || l.role === 'home') && code(l.country_code));
   return typed ? code(typed.country_code) : null;
 }
 

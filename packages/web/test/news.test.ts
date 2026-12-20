@@ -307,6 +307,46 @@ test('countries: with no residence fact, the country typed at onboarding comes f
   });
 });
 
+const countriesFrom = async (facts: Record<string, unknown>[], locations: Record<string, unknown>[]) => {
+  const display = {
+    snapshot: async (): Promise<Snapshot> => ({
+      schemaVersion: 1,
+      registry: 1,
+      tables: {
+        facts: { hash: 'f', mode: 'replace' as const, rows: facts },
+        locations: { hash: 'l', mode: 'replace' as const, rows: locations },
+      },
+    }),
+  } as unknown as PodServices['display'];
+  const { news: n } = news({ AllCountries: () => ({ data: { allCountries: [] } }) });
+  const { r, get } = await signedIn({ news: n, display });
+  let codes: string[] = [];
+  await using(r, async () => {
+    codes = ((await get('/api/countries/')).body as { yours: { code: string }[] }).yours.map((c) => c.code);
+  });
+  return codes;
+};
+
+test('countries: the onboarding country is the first one added, whatever the row order, and never an older family row', async () => {
+  const codes = await countriesFrom([], [
+    { country_code: 'IN', provenance: 'user', created_at: 5 },
+    { country_code: 'ES', provenance: 'user', role: 'family', created_at: 0 },
+    { country_code: 'DE', provenance: 'user', role: 'place', created_at: 3 },
+  ]);
+  assert.deepEqual(codes, ['DEU', 'ESP', 'IND']);
+});
+
+test('countries: a bloc in a residence fact\'s places is skipped for the country after it', async () => {
+  const codes = await countriesFrom(
+    [{ id: 'f-home', statement: 'Lives in Utrecht', metadata_json: JSON.stringify({ places: ['EU', 'NL'] }) }],
+    [
+      { country_code: 'DE', provenance: 'user', created_at: 1 },
+      { country_code: 'NL', provenance: 'llm', created_at: 2 },
+    ],
+  );
+  assert.deepEqual(codes, ['NLD', 'DEU']);
+});
+
 test('a refused key and a news server that cannot answer say what to do; no request without a session', async () => {
   const { news: n } = news({
     GetTopHeadlinesForCountry: () => ({ errors: [{ message: 'key secret-123 refused', extensions: { code: 'UNAUTHENTICATED' } }] }),
